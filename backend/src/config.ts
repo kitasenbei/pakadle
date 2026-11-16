@@ -2,6 +2,8 @@ export interface Config {
   port: number
   databasePath: string
   adminToken: string
+  staticDir: string | null
+  build: string
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
@@ -17,5 +19,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     port,
     databasePath: env.DATABASE_PATH ?? 'pakadle-management.db',
     adminToken,
+    staticDir: env.STATIC_DIR ?? null,
+    build: env.BUILD ?? 'dev',
   }
 }

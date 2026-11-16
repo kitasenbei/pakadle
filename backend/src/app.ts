@@ -32,8 +32,6 @@ export function createApp(db: Db): Hono<AppEnv> {
   app.route('/stages', stageRoutes(db))
   app.route('/matches', matchRoutes(db))
 
-  app.notFound((c) => c.json({ detail: 'Not found' }, 404))
-
   app.onError((error, c) => {
     if (error instanceof AppError) {
       return c.json({ detail: error.message }, error.status)

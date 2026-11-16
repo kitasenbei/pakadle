@@ -1,0 +1,32 @@
+[Unit]
+Description=Pakadle Management (container)
+After=network-online.target pakadle-registry.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/srv/pakadle-management/deploy/current.env
+Restart=always
+RestartSec=2
+TimeoutStartSec=120
+
+ExecStartPre=-/usr/bin/podman rm -f pakadle-management
+ExecStartPre=/usr/bin/podman pull --tls-verify=false ${IMAGE}
+
+ExecStart=/usr/bin/podman run --rm --name pakadle-management \
+    --publish 127.0.0.1:3001:3001 \
+    --volume /srv/pakadle-management/data:/data:Z \
+    --env-file /srv/pakadle-management/deploy/secrets.env \
+    --env BUILD=${BUILD} \
+    --memory 192m --memory-swap 192m --cpus 0.4 --pids-limit 128 \
+    --read-only --tmpfs /tmp:size=16m \
+    --cap-drop ALL --security-opt no-new-privileges \
+    --health-cmd "wget -qO- http://127.0.0.1:3001/healthz | grep -q '\"ok\":true'" \
+    --health-interval 30s --health-timeout 3s --health-retries 3 \
+    --health-start-period 5s \
+    ${IMAGE}
+
+ExecStop=/usr/bin/podman stop -t 10 pakadle-management
+
+[Install]
+WantedBy=multi-user.target

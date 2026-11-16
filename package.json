@@ -9,7 +9,7 @@
     "dev": "concurrently -n api,web \"npm run dev -w backend\" \"npm run dev -w frontend\"",
     "test": "npm test -w backend",
     "typecheck": "npm run typecheck -w backend && npm run typecheck -w frontend",
-    "build": "npm run build -w frontend",
+    "build": "npm run build -w frontend && npm run build -w backend",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

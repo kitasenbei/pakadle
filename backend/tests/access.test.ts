@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { SCHEMA_VERSION, openDatabase, schemaVersion } from '../src/db'
+import { createSite } from '../src/site'
 import { insertEvent } from '../src/store/events'
 import type { User } from '../src/types'
 import type { Hono } from 'hono'
@@ -537,4 +538,19 @@ test('the Referee policy can be tuned by the owner but keeps its name and cannot
   assert.ok(tuned.body.permissions.includes('participants.manage'))
   assert.equal((await call(harness.app, 'PUT', `/policies/${referee.id}`, { name: 'Umpire' })).status, 400)
   assert.equal((await call(harness.app, 'DELETE', `/policies/${referee.id}`)).status, 400)
+})
+
+test('the site reports its build, answers unknown API paths as JSON and keeps the API behind a token', async () => {
+  const harness = setup(0)
+  const site = createSite(harness.db, { staticDir: null, build: 'abc1234' })
+  const health = await site.request('/healthz')
+  assert.deepEqual([health.status, await health.json()], [200, { ok: true, build: 'abc1234' }])
+
+  const anonymous = await site.request('/api/events')
+  assert.deepEqual([anonymous.status, await anonymous.json()], [401, { detail: 'A valid access token is required' }])
+
+  const headers = { Authorization: `Bearer ${TOKEN}` }
+  assert.equal((await site.request('/api/events', { headers })).status, 200)
+  const missing = await site.request('/api/nothing-here', { headers })
+  assert.deepEqual([missing.status, await missing.json()], [404, { detail: 'Not found' }])
 })
