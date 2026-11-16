@@ -1,0 +1,67 @@
+import { type Db, NOW, type Row, updateRow } from '../db'
+import type { Event, EventSummary } from '../types'
+
+const COLUMNS = `e.id, e.owner_id, e.name, e.description, e.created_at,
+  e.background IS NOT NULL AS has_background, e.background_updated_at`
+
+function toEvent<T extends Event>(row: Row): T {
+  return { ...(row as unknown as T), has_background: row.has_background === 1 }
+}
+
+export function listEventSummaries(db: Db, ownerId: number | null): EventSummary[] {
+  return db
+    .prepare(
+      `SELECT ${COLUMNS}, u.name AS owner_name,
+        (SELECT COUNT(*) FROM participants p WHERE p.event_id = e.id) AS participant_count,
+        (SELECT COUNT(*) FROM matches m JOIN stages s ON s.id = m.stage_id WHERE s.event_id = e.id) AS total_matches,
+        (SELECT COUNT(*) FROM matches m JOIN stages s ON s.id = m.stage_id
+          WHERE s.event_id = e.id AND m.is_completed = 1) AS completed_matches
+      FROM events e
+      JOIN users u ON u.id = e.owner_id
+      WHERE ? IS NULL OR e.owner_id = ?
+      ORDER BY e.id DESC`,
+    )
+    .all(ownerId, ownerId)
+    .map((row) => toEvent<EventSummary>(row))
+}
+
+export function getEvent(db: Db, id: number): Event | null {
+  const row = db.prepare(`SELECT ${COLUMNS} FROM events e WHERE e.id = ?`).get(id)
+  return row ? toEvent<Event>(row) : null
+}
+
+export function insertEvent(db: Db, event: { owner_id: number; name: string; description?: string | null }): Event {
+  const result = db
+    .prepare('INSERT INTO events (owner_id, name, description) VALUES (?, ?, ?)')
+    .run(event.owner_id, event.name, event.description ?? null)
+  return getEvent(db, Number(result.lastInsertRowid)) as Event
+}
+
+export function updateEvent(db: Db, id: number, fields: { name?: string; description?: string | null }): void {
+  updateRow(db, 'events', id, { ...fields })
+}
+
+export function deleteEvent(db: Db, id: number): void {
+  db.prepare('DELETE FROM events WHERE id = ?').run(id)
+}
+
+export interface EventBackground {
+  data: Uint8Array
+  type: string
+}
+
+export function getEventBackground(db: Db, id: number): EventBackground | null {
+  const row = db.prepare('SELECT background, background_type FROM events WHERE id = ?').get(id)
+  if (!row || !(row.background instanceof Uint8Array) || typeof row.background_type !== 'string') {
+    return null
+  }
+  return { data: row.background, type: row.background_type }
+}
+
+export function setEventBackground(db: Db, id: number, background: EventBackground | null): void {
+  db.prepare(`UPDATE events SET background = ?, background_type = ?, background_updated_at = ${NOW} WHERE id = ?`).run(
+    background?.data ?? null,
+    background?.type ?? null,
+    id,
+  )
+}

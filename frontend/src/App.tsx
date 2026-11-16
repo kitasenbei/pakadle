@@ -1,0 +1,521 @@
+import {
+  Button,
+  FluentProvider,
+  MessageBar,
+  MessageBarBody,
+  Spinner,
+  Text,
+  Toaster,
+  ToggleButton,
+  Tooltip,
+  makeStyles,
+  mergeClasses,
+  tokens,
+} from '@fluentui/react-components'
+import { AddRegular, ArrowLeftRegular, GavelRegular, PeopleFilled } from '@fluentui/react-icons'
+import { useCallback, useEffect, useState } from 'react'
+import { api, setAccessToken, setUnauthorizedHandler } from './api'
+import { AddParticipantDialog } from './components/AddParticipantDialog'
+import { BackgroundMenu } from './components/BackgroundMenu'
+import { EventsCatalogue } from './components/EventsCatalogue'
+import { LoginScreen } from './components/LoginScreen'
+import { OwnerPage } from './components/OwnerPage'
+import { ParticipantsPanel } from './components/ParticipantsPanel'
+import { RefereesDialog } from './components/RefereesDialog'
+import { SignOutButton } from './components/SignOutButton'
+import { NewStageDialog } from './components/StageActions'
+import { StagePage } from './components/StagePage'
+import { TOASTER_ID } from './hooks/useNotify'
+import { useEventBackground } from './hooks/useEventBackground'
+import { usePolled } from './hooks/usePolled'
+import { EventAccessProvider, type Session, SessionProvider, useSession } from './session'
+import { settings } from './settings'
+import { lightTheme } from './theme'
+import { vocabulary } from './vocabulary'
+
+const TOKEN_KEY = settings.tokenStorageKey
+
+const useStyles = makeStyles({
+  root: {
+    minHeight: '100vh',
+    backgroundColor: tokens.colorNeutralBackground3,
+  },
+  checking: {
+    minHeight: '100vh',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  backdrop: {
+    position: 'fixed',
+    inset: 0,
+    zIndex: 0,
+    backgroundSize: 'cover',
+    backgroundPosition: 'center',
+    backgroundRepeat: 'no-repeat',
+    opacity: settings.backdrop.opacity,
+    pointerEvents: 'none',
+  },
+  shell: {
+    position: 'relative',
+    isolation: 'isolate',
+    height: '100vh',
+    boxSizing: 'border-box',
+    padding: `${tokens.spacingVerticalXL} ${tokens.spacingHorizontalL}`,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: tokens.spacingVerticalL,
+  },
+  shellOnBackdrop: {
+    '--connector-stroke': tokens.colorNeutralStrokeAccessible,
+    '--connector-filter': 'drop-shadow(0 0 1px rgba(255, 255, 255, 0.9)) drop-shadow(0 0 2px rgba(255, 255, 255, 0.8))',
+  },
+  tabs: {
+    position: 'relative',
+    zIndex: 1,
+    flexShrink: 0,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: tokens.spacingHorizontalM,
+    overflowX: 'auto',
+  },
+  sheetRow: {
+    flexShrink: 0,
+    position: 'relative',
+    zIndex: 1,
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: tokens.spacingHorizontalXS,
+    marginTop: `calc(-1 * ${tokens.spacingVerticalL} - ${tokens.strokeWidthThin})`,
+    marginBottom: `calc(-1 * ${tokens.spacingVerticalM})`,
+    overflowX: 'auto',
+  },
+  sheetRowActions: {
+    flexShrink: 0,
+    display: 'flex',
+    alignItems: 'center',
+    paddingTop: tokens.spacingVerticalXS,
+  },
+  sheetRowEnd: {
+    marginLeft: 'auto',
+    paddingRight: tokens.spacingHorizontalXS,
+  },
+  sheetTabs: {
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: tokens.spacingHorizontalXXS,
+  },
+  sheetTab: {
+    flexShrink: 0,
+    padding: `${tokens.spacingVerticalSNudge} ${tokens.spacingHorizontalL}`,
+    border: `${tokens.strokeWidthThin} solid transparent`,
+    borderTopStyle: 'none',
+    borderRadius: `0 0 ${tokens.borderRadiusMedium} ${tokens.borderRadiusMedium}`,
+    backgroundColor: 'transparent',
+    color: tokens.colorNeutralForeground2,
+    fontFamily: 'inherit',
+    fontSize: tokens.fontSizeBase300,
+    lineHeight: tokens.lineHeightBase300,
+    cursor: 'pointer',
+    ':hover': {
+      backgroundColor: tokens.colorNeutralBackground3Hover,
+      color: tokens.colorNeutralForeground1,
+    },
+    ':focus-visible': {
+      outline: `${tokens.strokeWidthThick} solid ${tokens.colorStrokeFocus2}`,
+      outlineOffset: '-2px',
+    },
+  },
+  outlinedText: {
+    color: tokens.colorNeutralForeground1,
+    textShadow: [
+      '-1px 0 0 rgba(255, 255, 255, 0.65)',
+      '1px 0 0 rgba(255, 255, 255, 0.65)',
+      '0 -1px 0 rgba(255, 255, 255, 0.65)',
+      '0 1px 0 rgba(255, 255, 255, 0.65)',
+      '0 0 3px rgba(255, 255, 255, 0.9)',
+    ].join(', '),
+  },
+  outlinedIcons: {
+    '& svg': {
+      filter:
+        'drop-shadow(0 0 1px rgba(255, 255, 255, 0.9)) drop-shadow(0 0 1px rgba(255, 255, 255, 0.9)) drop-shadow(0 0 3px rgba(255, 255, 255, 0.8))',
+    },
+  },
+  sheetTabSelected: {
+    backgroundColor: tokens.colorNeutralBackgroundAlpha,
+    backdropFilter: `blur(${settings.backdrop.blur})`,
+    border: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke2}`,
+    borderTopStyle: 'none',
+    boxShadow: `inset 0 calc(-1 * ${tokens.strokeWidthThick}) 0 ${tokens.colorBrandStroke1}`,
+    color: tokens.colorBrandForeground1,
+    fontWeight: tokens.fontWeightSemibold,
+    ':hover': {
+      backgroundColor: tokens.colorNeutralBackgroundAlpha,
+      color: tokens.colorBrandForeground1,
+    },
+  },
+  navigation: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: tokens.spacingHorizontalS,
+    minWidth: 0,
+  },
+  eventName: {
+    flexShrink: 0,
+    maxWidth: '480px',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  joined: {
+    display: 'flex',
+  },
+  joinedStart: {
+    borderTopRightRadius: 0,
+    borderBottomRightRadius: 0,
+  },
+  joinedEnd: {
+    borderTopLeftRadius: 0,
+    borderBottomLeftRadius: 0,
+    borderLeftColor: tokens.colorNeutralStrokeOnBrand2,
+  },
+  actions: {
+    flexShrink: 0,
+    display: 'flex',
+    gap: tokens.spacingHorizontalS,
+  },
+  content: {
+    position: 'relative',
+    zIndex: 1,
+    flexGrow: 1,
+    minHeight: 0,
+    display: 'flex',
+    flexDirection: 'column',
+    overflow: 'auto',
+  },
+})
+
+function readStoredToken(): { token: string; remember: boolean } | null {
+  try {
+    const remembered = localStorage.getItem(TOKEN_KEY)
+    if (remembered !== null) {
+      return { token: remembered, remember: true }
+    }
+    const session = sessionStorage.getItem(TOKEN_KEY)
+    return session !== null ? { token: session, remember: false } : null
+  } catch {
+    return null
+  }
+}
+
+function storeToken(token: string | null, remember: boolean): void {
+  try {
+    localStorage.removeItem(TOKEN_KEY)
+    sessionStorage.removeItem(TOKEN_KEY)
+    if (token !== null) {
+      const storage = remember ? localStorage : sessionStorage
+      storage.setItem(TOKEN_KEY, token)
+    }
+  } catch {
+    return
+  }
+}
+
+type Route = { page: 'catalogue' } | { page: 'owner' } | { page: 'event'; eventId: number }
+
+function readRoute(): Route {
+  const hash = window.location.hash
+  const match = /^#\/events\/(\d+)$/.exec(hash)
+  if (match) {
+    return { page: 'event', eventId: Number(match[1]) }
+  }
+  return hash === '#/owner' ? { page: 'owner' } : { page: 'catalogue' }
+}
+
+function useRoute(): [Route, (path: string) => void] {
+  const [route, setRoute] = useState(readRoute)
+
+  useEffect(() => {
+    const onChange = () => setRoute(readRoute())
+    window.addEventListener('hashchange', onChange)
+    return () => window.removeEventListener('hashchange', onChange)
+  }, [])
+
+  const navigate = useCallback((path: string) => {
+    window.location.hash = `#/${path}`
+  }, [])
+
+  return [route, navigate]
+}
+
+interface WorkspaceProps {
+  eventId: number
+  onBack: () => void
+  onSignOut: () => void
+}
+
+function Workspace({ eventId, onBack, onSignOut }: WorkspaceProps) {
+  const styles = useStyles()
+  const [stageId, setStageId] = useState<number | null>(null)
+  const [participantsOpen, setParticipantsOpen] = useState(false)
+  const [addingParticipants, setAddingParticipants] = useState(false)
+  const [addingStage, setAddingStage] = useState(false)
+  const [refereesOpen, setRefereesOpen] = useState(false)
+  const [tabSlot, setTabSlot] = useState<HTMLElement | null>(null)
+  const [tabEndSlot, setTabEndSlot] = useState<HTMLElement | null>(null)
+  const event = usePolled(() => api.getEvent(eventId), `event-${eventId}`, settings.polling.event)
+  const stages = usePolled(() => api.getStages(eventId), `stages-${eventId}`, settings.polling.stages)
+  const participants = usePolled(
+    () => api.getParticipants(eventId),
+    `participants-${eventId}`,
+    settings.polling.participants,
+  )
+  const participantList = participants.data?.participants ?? []
+  const stageList = stages.data?.stages ?? []
+  const stage = stageList.find((candidate) => candidate.id === stageId) ?? stageList[0] ?? null
+  const backgroundUrl = useEventBackground(
+    eventId,
+    event.data?.background_updated_at ?? null,
+    event.data?.has_background ?? false,
+  )
+
+  const createStage = async (name: string) => {
+    const created = await api.createStage(eventId, name)
+    setStageId(created.id)
+    setParticipantsOpen(false)
+    stages.refresh()
+  }
+
+  if (event.loading) {
+    return (
+      <div className={styles.checking}>
+        <Spinner size="large" label={`Loading ${vocabulary.event.one}...`} />
+      </div>
+    )
+  }
+
+  if (event.data === null) {
+    return (
+      <div className={styles.shell}>
+        <MessageBar intent="error">
+          <MessageBarBody>{event.error ?? `${vocabulary.event.One} not found`}</MessageBarBody>
+        </MessageBar>
+        <div>
+          <Button icon={<ArrowLeftRegular />} onClick={onBack}>
+            All {vocabulary.event.many}
+          </Button>
+        </div>
+      </div>
+    )
+  }
+
+  const onBackdrop = backgroundUrl !== null
+  const can = (permission: string) => event.data?.permissions.includes(permission) ?? false
+
+  return (
+    <EventAccessProvider value={event.data.permissions}>
+      <div className={mergeClasses(styles.shell, onBackdrop && styles.shellOnBackdrop)}>
+        {onBackdrop && (
+          <div className={styles.backdrop} style={{ backgroundImage: `url(${backgroundUrl})` }} aria-hidden />
+        )}
+        <div className={styles.tabs}>
+          <div className={mergeClasses(styles.navigation, onBackdrop && styles.outlinedIcons)}>
+            <Button
+              appearance="subtle"
+              icon={<ArrowLeftRegular />}
+              aria-label={participantsOpen ? `Back to ${vocabulary.stage.many}` : `All ${vocabulary.event.many}`}
+              onClick={participantsOpen ? () => setParticipantsOpen(false) : onBack}
+            />
+            <Text weight="semibold" className={mergeClasses(styles.eventName, onBackdrop && styles.outlinedText)}>
+              {event.data.name}
+            </Text>
+            {can('events.edit') && (
+              <BackgroundMenu eventId={eventId} hasBackground={event.data.has_background} onChanged={event.refresh} />
+            )}
+          </div>
+          <div className={styles.actions}>
+            <div className={styles.joined}>
+              <ToggleButton
+                className={can('participants.manage') ? styles.joinedStart : undefined}
+                appearance="primary"
+                icon={<PeopleFilled />}
+                checked={participantsOpen}
+                onClick={() => setParticipantsOpen((open) => !open)}
+              >
+                {vocabulary.participant.Many}
+              </ToggleButton>
+              {can('participants.manage') && (
+                <Tooltip content={`Add ${vocabulary.participant.many}`} relationship="label">
+                  <Button
+                    className={styles.joinedEnd}
+                    appearance="primary"
+                    icon={<AddRegular />}
+                    onClick={() => setAddingParticipants(true)}
+                  />
+                </Tooltip>
+              )}
+            </div>
+            {can('referees.manage') && (
+              <Tooltip content={vocabulary.referee.Many} relationship="label">
+                <Button icon={<GavelRegular />} onClick={() => setRefereesOpen(true)} />
+              </Tooltip>
+            )}
+            <SignOutButton onSignOut={onSignOut} />
+          </div>
+        </div>
+        <div className={styles.content}>
+          {participantsOpen ? (
+            <ParticipantsPanel participants={participantList} onChanged={participants.refresh} />
+          ) : (
+            <StagePage
+              eventId={eventId}
+              stages={stages}
+              stage={stage}
+              tabSlot={tabSlot}
+              tabEndSlot={tabEndSlot}
+              participants={participantList}
+              onNewStage={() => setAddingStage(true)}
+              onAddParticipants={() => setAddingParticipants(true)}
+            />
+          )}
+        </div>
+        <div className={styles.sheetRow}>
+          <span ref={setTabSlot} className={mergeClasses(styles.sheetRowActions, onBackdrop && styles.outlinedIcons)} />
+          <div role="tablist" aria-label={vocabulary.stage.Many} className={styles.sheetTabs}>
+            {stageList.map((tab) => {
+              const selected = !participantsOpen && tab.id === stage?.id
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  className={mergeClasses(
+                    styles.sheetTab,
+                    onBackdrop && !selected && styles.outlinedText,
+                    selected && styles.sheetTabSelected,
+                  )}
+                  onClick={() => {
+                    setStageId(tab.id)
+                    setParticipantsOpen(false)
+                  }}
+                >
+                  {tab.name}
+                </button>
+              )
+            })}
+          </div>
+          {stageList.length > 0 && can('stages.manage') && (
+            <span className={mergeClasses(styles.sheetRowActions, onBackdrop && styles.outlinedIcons)}>
+              <Tooltip content={`New ${vocabulary.stage.one}`} relationship="label">
+                <Button appearance="subtle" size="small" icon={<AddRegular />} onClick={() => setAddingStage(true)} />
+              </Tooltip>
+            </span>
+          )}
+          <span
+            ref={setTabEndSlot}
+            className={mergeClasses(
+              styles.sheetRowActions,
+              styles.sheetRowEnd,
+              onBackdrop && styles.outlinedIcons,
+              onBackdrop && styles.outlinedText,
+            )}
+          />
+        </div>
+        <AddParticipantDialog
+          open={addingParticipants}
+          eventId={eventId}
+          onAdded={participants.refresh}
+          onClose={() => setAddingParticipants(false)}
+        />
+        <NewStageDialog open={addingStage} onCreate={createStage} onClose={() => setAddingStage(false)} />
+        <RefereesDialog open={refereesOpen} eventId={eventId} onClose={() => setRefereesOpen(false)} />
+      </div>
+    </EventAccessProvider>
+  )
+}
+
+function SignedIn({ onSignOut }: { onSignOut: () => void }) {
+  const [route, navigate] = useRoute()
+  const { isOwner } = useSession()
+  const toCatalogue = () => navigate('')
+  if (route.page === 'event') {
+    return <Workspace key={route.eventId} eventId={route.eventId} onBack={toCatalogue} onSignOut={onSignOut} />
+  }
+  if (route.page === 'owner' && isOwner) {
+    return <OwnerPage onBack={toCatalogue} onSignOut={onSignOut} />
+  }
+  return (
+    <EventsCatalogue
+      onOpen={(eventId) => navigate(`events/${eventId}`)}
+      onOwner={() => navigate('owner')}
+      onSignOut={onSignOut}
+    />
+  )
+}
+
+export function App() {
+  const styles = useStyles()
+  const [session, setSession] = useState<Session | null>(null)
+  const [checking, setChecking] = useState(() => readStoredToken() !== null)
+
+  const signOut = useCallback(() => {
+    setAccessToken(null)
+    storeToken(null, false)
+    setSession(null)
+    setChecking(false)
+  }, [])
+
+  const signIn = useCallback(
+    async (token: string, remember: boolean) => {
+      try {
+        const [{ permissions, is_owner: isOwner, ...user }, meta] = await Promise.all([
+          api.me(token),
+          api.getMeta(token),
+        ])
+        setAccessToken(token)
+        storeToken(token, remember)
+        setSession({ user, permissions, isOwner, meta })
+        setChecking(false)
+      } catch {
+        signOut()
+      }
+    },
+    [signOut],
+  )
+
+  useEffect(() => {
+    setUnauthorizedHandler(signOut)
+    return () => setUnauthorizedHandler(null)
+  }, [signOut])
+
+  useEffect(() => {
+    const stored = readStoredToken()
+    if (stored !== null) {
+      void signIn(stored.token, stored.remember)
+    }
+  }, [signIn])
+
+  return (
+    <FluentProvider theme={lightTheme}>
+      <Toaster toasterId={TOASTER_ID} />
+      <div className={styles.root}>
+        {checking && (
+          <div className={styles.checking}>
+            <Spinner size="large" label="Signing in..." />
+          </div>
+        )}
+        {!checking && session === null && (
+          <LoginScreen onAuthenticated={(token, remember) => void signIn(token, remember)} />
+        )}
+        {!checking && session !== null && (
+          <SessionProvider value={session}>
+            <SignedIn onSignOut={signOut} />
+          </SessionProvider>
+        )}
+      </div>
+    </FluentProvider>
+  )
+}

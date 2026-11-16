@@ -1,0 +1,232 @@
+import {
+  Body1,
+  Button,
+  Card,
+  MessageBar,
+  MessageBarBody,
+  Spinner,
+  Title3,
+  makeStyles,
+  tokens,
+} from '@fluentui/react-components'
+import { AddRegular, PeopleAddRegular, TrophyRegular } from '@fluentui/react-icons'
+import { useState } from 'react'
+import { createPortal } from 'react-dom'
+import { api } from '../api'
+import { useNotify } from '../hooks/useNotify'
+import { type Polled, usePolled } from '../hooks/usePolled'
+import { useEventCan } from '../session'
+import { settings } from '../settings'
+import type { GenerateRequest, Match, MatchCreate, MatchDraft, MatchPatch, Participant, Stage } from '../types'
+import { count, vocabulary } from '../vocabulary'
+import { MatchEditDialog } from './MatchEditDialog'
+import { DeleteStagesButton, GenerateButton } from './StageActions'
+import { StageTree } from './StageTree'
+
+const useStyles = makeStyles({
+  page: {
+    flexGrow: 1,
+    minHeight: 0,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: tokens.spacingVerticalL,
+  },
+  empty: {
+    alignSelf: 'center',
+    alignItems: 'center',
+    textAlign: 'center',
+    gap: tokens.spacingVerticalM,
+    padding: tokens.spacingVerticalXXXL,
+    maxWidth: '420px',
+    width: '100%',
+    boxSizing: 'border-box',
+  },
+  emptyNote: {
+    color: tokens.colorNeutralForeground3,
+  },
+  emptyActions: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: tokens.spacingHorizontalS,
+  },
+  emptyIcon: {
+    fontSize: '48px',
+    color: tokens.colorBrandForeground1,
+  },
+})
+
+export interface StagePageProps {
+  eventId: number
+  stages: Polled<{ stages: Stage[] }>
+  stage: Stage | null
+  tabSlot: HTMLElement | null
+  tabEndSlot: HTMLElement | null
+  participants: Participant[]
+  onNewStage: () => void
+  onAddParticipants: () => void
+}
+
+export function StagePage({
+  eventId,
+  stages,
+  stage,
+  tabSlot,
+  tabEndSlot,
+  participants,
+  onNewStage,
+  onAddParticipants,
+}: StagePageProps) {
+  const styles = useStyles()
+  const notify = useNotify()
+  const can = useEventCan()
+  const managesStages = can('stages.manage')
+  const [editing, setEditing] = useState<Match | MatchDraft | null>(null)
+  const stageId = stage?.id ?? null
+  const matches = usePolled(
+    stageId === null ? null : () => api.getStageMatches(stageId),
+    `matches-${stageId ?? 'none'}`,
+    settings.polling.matches,
+  )
+
+  const refreshAll = () => {
+    stages.refresh()
+    matches.refresh()
+  }
+
+  const generate = async (request: GenerateRequest) => {
+    try {
+      await api.generateStages(eventId, request)
+      refreshAll()
+    } catch (reason) {
+      notify.error(reason)
+      throw reason
+    }
+  }
+
+  const deleteAll = async () => {
+    try {
+      await api.deleteAllStages(eventId)
+      refreshAll()
+    } catch (reason) {
+      notify.error(reason)
+      throw reason
+    }
+  }
+
+  const saveMatch = async (matchId: number, data: MatchPatch) => {
+    await api.updateMatch(matchId, data)
+    refreshAll()
+  }
+
+  const createMatch = async (targetStageId: number, data: MatchCreate) => {
+    await api.createMatch(targetStageId, data)
+    refreshAll()
+  }
+
+  const patchMatch = (match: Match, patch: MatchPatch) => {
+    api.updateMatch(match.id, patch).catch(notify.error).finally(refreshAll)
+  }
+
+  const canAddMatch = participants.length >= 2
+  const addParticipants = (
+    <Button appearance="primary" icon={<PeopleAddRegular />} onClick={onAddParticipants}>
+      Add {vocabulary.participant.many}
+    </Button>
+  )
+  const needsParticipants = `Needs at least 2 ${vocabulary.participant.many}`
+  const addMatch = (target: Stage, appearance: 'subtle' | 'primary') => (
+    <Button
+      appearance={appearance}
+      size={appearance === 'subtle' ? 'small' : 'medium'}
+      icon={<AddRegular />}
+      disabled={!canAddMatch}
+      onClick={() => setEditing({ stage_id: target.id, stage_name: target.name })}
+    >
+      Add {vocabulary.match.one}
+    </Button>
+  )
+
+  if (stages.loading) {
+    return <Spinner size="large" label={`Loading ${vocabulary.stage.many}...`} />
+  }
+
+  if (stages.error !== null && stages.data === null) {
+    return (
+      <MessageBar intent="error">
+        <MessageBarBody>{stages.error}</MessageBarBody>
+      </MessageBar>
+    )
+  }
+
+  if ((stages.data?.stages.length ?? 0) === 0) {
+    const registered = participants.filter((participant) => participant.is_registered).length
+    return (
+      <Card className={styles.empty}>
+        <TrophyRegular className={styles.emptyIcon} />
+        <Title3>No {vocabulary.stage.many} yet</Title3>
+        <Body1 className={styles.emptyNote}>
+          {registered >= 2
+            ? `${count(registered, vocabulary.participant)} registered`
+            : `Needs at least 2 registered ${vocabulary.participant.many}`}
+        </Body1>
+        <div className={styles.emptyActions}>
+          {registered >= 2
+            ? managesStages && <GenerateButton hasStages={false} label="Generate" onGenerate={generate} />
+            : can('participants.manage') && addParticipants}
+          {managesStages && (
+            <Button icon={<AddRegular />} onClick={onNewStage}>
+              Start empty
+            </Button>
+          )}
+        </div>
+      </Card>
+    )
+  }
+
+  const hasMatches = (matches.data?.matches.length ?? 0) > 0
+
+  return (
+    <div className={styles.page}>
+      {tabSlot !== null &&
+        managesStages &&
+        createPortal(
+          <>
+            <GenerateButton hasStages compact onGenerate={generate} />
+            <DeleteStagesButton onDeleteAll={deleteAll} />
+          </>,
+          tabSlot,
+        )}
+      {tabEndSlot !== null &&
+        stage !== null &&
+        hasMatches &&
+        managesStages &&
+        createPortal(addMatch(stage, 'subtle'), tabEndSlot)}
+      {matches.error !== null && (
+        <MessageBar intent="error">
+          <MessageBarBody>{matches.error}</MessageBarBody>
+        </MessageBar>
+      )}
+      {matches.loading ? (
+        <Spinner size="large" label={`Loading ${vocabulary.match.many}...`} />
+      ) : matches.data && hasMatches ? (
+        <StageTree matches={matches.data.matches} onEdit={setEditing} onPatch={patchMatch} />
+      ) : (
+        <Card className={styles.empty}>
+          <Title3>No {vocabulary.match.many} yet</Title3>
+          {!canAddMatch && <Body1 className={styles.emptyNote}>{needsParticipants}</Body1>}
+          {canAddMatch
+            ? stage !== null && managesStages && addMatch(stage, 'primary')
+            : can('participants.manage') && addParticipants}
+        </Card>
+      )}
+      <MatchEditDialog
+        target={editing}
+        participants={participants}
+        onSave={saveMatch}
+        onCreate={createMatch}
+        onClose={() => setEditing(null)}
+      />
+    </div>
+  )
+}
