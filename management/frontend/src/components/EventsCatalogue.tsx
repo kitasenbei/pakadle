@@ -44,6 +44,7 @@ import type { EventInput, EventSummary } from '../types'
 import { ConfirmDialog } from './ConfirmDialog'
 import { EventDialog, type EventDialogTarget } from './EventDialog'
 import { PeopleDialog } from './PeopleDialog'
+import { Note } from './Note'
 import { PasswordDialog } from './PasswordDialog'
 import { SignOutButton } from './SignOutButton'
 
@@ -284,9 +285,9 @@ export interface EventsCatalogueProps {
 export function EventsCatalogue({ onOpen, onOwner, onSignOut }: EventsCatalogueProps) {
   const styles = useStyles()
   const notify = useNotify()
-  const { user, isOwner, hasPassword, refresh } = useSession()
+  const { user, isOwner, hasPassword, isPlayer, refresh } = useSession()
   // The main account, signed in with its recovery key, is asked to set a password straight away.
-  const [passwordOpen, setPasswordOpen] = useState(!hasPassword)
+  const [passwordOpen, setPasswordOpen] = useState(!hasPassword && !isPlayer)
   const can = useCan()
   const events = usePolled(api.getEvents, 'events', settings.polling.events)
   const [peopleOpen, setPeopleOpen] = useState(false)
@@ -329,6 +330,11 @@ export function EventsCatalogue({ onOpen, onOwner, onSignOut }: EventsCatalogueP
 
   return (
     <div className={styles.page}>
+      {isPlayer && (
+        <Note>
+          Signed in with Discord as <strong>{user.name}</strong>. These are the events you're registered in.
+        </Note>
+      )}
       {events.error !== null && (
         <MessageBar intent="error">
           <MessageBarBody>{events.error}</MessageBarBody>
@@ -378,9 +384,11 @@ export function EventsCatalogue({ onOpen, onOwner, onSignOut }: EventsCatalogueP
             Owner
           </Button>
         )}
-        <Button icon={<KeyRegular />} onClick={() => setPasswordOpen(true)}>
-          Password
-        </Button>
+        {!isPlayer && (
+          <Button icon={<KeyRegular />} onClick={() => setPasswordOpen(true)}>
+            Password
+          </Button>
+        )}
         <SignOutButton labelled onSignOut={onSignOut} />
       </div>
       <PasswordDialog open={passwordOpen} onClose={() => setPasswordOpen(false)} onChanged={refresh} />

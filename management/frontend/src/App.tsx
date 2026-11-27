@@ -221,6 +221,7 @@ type Route =
   | { page: 'setup'; code: string }
   | { page: 'join'; code: string }
   | { page: 'recover' }
+  | { page: 'discord'; outcome: string }
   | { page: 'register'; code: string; result: string | null }
   | { page: 'availability'; code: string; outcome: string | null }
 
@@ -245,6 +246,10 @@ function readRoute(): Route {
   const availability = /^#\/availability\/([A-Za-z0-9_-]+)(?:\/([a-z]+))?$/.exec(hash)
   if (availability) {
     return { page: 'availability', code: availability[1] ?? '', outcome: availability[2] ?? null }
+  }
+  const discord = /^#\/discord\/([a-z]+)$/.exec(hash)
+  if (discord) {
+    return { page: 'discord', outcome: discord[1] ?? '' }
   }
   if (hash === '#/recover') {
     return { page: 'recover' }
@@ -512,11 +517,9 @@ export function App() {
   // The session lives in an HttpOnly cookie, so asking the server is the only way to know it.
   const load = useCallback(async () => {
     try {
-      const [{ permissions, is_owner: isOwner, has_password: hasPassword, ...user }, meta] = await Promise.all([
-        api.me(),
-        api.getMeta(),
-      ])
-      setSession({ user, permissions, isOwner, hasPassword, meta })
+      const [{ permissions, is_owner: isOwner, has_password: hasPassword, is_player: isPlayer, ...user }, meta] =
+        await Promise.all([api.me(), api.getMeta()])
+      setSession({ user, permissions, isOwner, hasPassword, isPlayer, meta })
     } catch {
       setSession(null)
     } finally {
@@ -539,7 +542,7 @@ export function App() {
   }, [load])
 
   const signedIn = () => {
-    if (route.page === 'setup' || route.page === 'join' || route.page === 'recover') {
+    if (route.page === 'setup' || route.page === 'join' || route.page === 'recover' || route.page === 'discord') {
       navigate('')
     }
     void load()
@@ -562,7 +565,12 @@ export function App() {
             <Spinner size="large" label="Signing in..." />
           </div>
         ) : session === null ? (
-          <LoginScreen key={route.page} recovering={route.page === 'recover'} onSignedIn={signedIn} />
+          <LoginScreen
+            key={route.page}
+            recovering={route.page === 'recover'}
+            discordOutcome={route.page === 'discord' ? route.outcome : null}
+            onSignedIn={signedIn}
+          />
         ) : (
           <SessionProvider value={{ ...session, refresh: () => void load() }}>
             <SignedIn onSignOut={signOut} />

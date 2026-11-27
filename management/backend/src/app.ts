@@ -4,6 +4,7 @@ import { AppError } from './errors'
 import { type AppEnv, authenticate } from './http'
 import { passwordRoutes, publicAuthRoutes } from './routes/auth'
 import { availabilityRoutes } from './routes/availability'
+import { playerRoutes } from './routes/player'
 import { type RegistrationOptions, registrationRoutes } from './routes/registration'
 import { eventRoutes } from './routes/events'
 import { matchRoutes } from './routes/matches'
@@ -24,8 +25,13 @@ export function createApp(db: Db, registration: RegistrationOptions = NO_DISCORD
   // Registered before the session check, so signing in does not need a session.
   app.route('/auth', publicAuthRoutes(db))
   const availability = availabilityRoutes(db, registration)
-  app.route('/register', registrationRoutes(db, registration, availability.answer))
+  const player = playerRoutes(db, registration)
+  app.route(
+    '/register',
+    registrationRoutes(db, registration, { availability: availability.answer, player: player.answer }),
+  )
   app.route('/availability', availability.router)
+  app.route('/player', player.router)
   app.use('*', authenticate(db))
   app.route('/auth', passwordRoutes(db))
   app.get('/auth/me', (c) => {
@@ -33,6 +39,7 @@ export function createApp(db: Db, registration: RegistrationOptions = NO_DISCORD
     return c.json({
       ...user,
       has_password: passwordHashOf(db, user.id) !== null,
+      is_player: user.discord_id !== undefined,
       permissions: globalPermissions(db, user),
       is_owner: unrestrictedPermissions(db, user).length === PERMISSIONS.length,
     })

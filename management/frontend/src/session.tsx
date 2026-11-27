@@ -6,6 +6,8 @@ export interface Session {
   permissions: string[]
   isOwner: boolean
   hasPassword: boolean
+  // Signed in with Discord as a player: no account, and view access to the events they're in.
+  isPlayer: boolean
   meta: Meta
   // Reloads who is signed in, after something about them changed (such as their password).
   refresh: () => void

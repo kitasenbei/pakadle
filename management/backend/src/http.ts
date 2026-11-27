@@ -8,7 +8,7 @@ import { getEvent } from './store/events'
 import { eventIdOfStage, getMatch } from './store/matches'
 import { getParticipant } from './store/participants'
 import { getStage } from './store/stages'
-import { sessionUserId } from './store/auth'
+import { findPlayerSession, sessionUserId } from './store/auth'
 import { findRootByRecoveryKey, getUser } from './store/users'
 import type { Event, Match, Participant, Permission, Stage, User } from './types'
 
@@ -46,7 +46,14 @@ export function authenticate(db: Db): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const token = sessionToken(c)
     const userId = token === '' ? null : sessionUserId(db, token)
-    const user = userId !== null ? getUser(db, userId) : token === '' ? null : findRootByRecoveryKey(db, token)
+    const player = userId === null && token !== '' ? findPlayerSession(db, token) : null
+    const user = player
+      ? { id: 0, name: player.name, is_root: false, invited_by: null, created_at: '', discord_id: player.discord_id }
+      : userId !== null
+        ? getUser(db, userId)
+        : token === ''
+          ? null
+          : findRootByRecoveryKey(db, token)
     if (!user) {
       throw new AppError(401, 'Please sign in')
     }

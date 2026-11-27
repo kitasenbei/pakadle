@@ -102,3 +102,28 @@ export function setupUserId(db: Db, code: string): number | null {
   const row = db.prepare(`SELECT id FROM users WHERE setup_hash = ? AND setup_expires_at > ${NOW}`).get(sha256(code))
   return row ? Number(row.id) : null
 }
+
+const PLAYER_SESSION_HOURS = 12
+
+export function createPlayerSession(db: Db, discordId: string, name: string): string {
+  const token = secret()
+  const expires = new Date(Date.now() + PLAYER_SESSION_HOURS * 60 * 60 * 1000).toISOString()
+  db.prepare('INSERT INTO player_sessions (token_hash, discord_id, name, expires_at) VALUES (?, ?, ?, ?)').run(
+    sha256(token),
+    discordId,
+    name,
+    expires,
+  )
+  return token
+}
+
+export function findPlayerSession(db: Db, token: string): { discord_id: string; name: string } | null {
+  const row = db
+    .prepare(`SELECT discord_id, name FROM player_sessions WHERE token_hash = ? AND expires_at > ${NOW}`)
+    .get(sha256(token))
+  return row ? { discord_id: String(row.discord_id), name: String(row.name) } : null
+}
+
+export function deletePlayerSession(db: Db, token: string): void {
+  db.prepare('DELETE FROM player_sessions WHERE token_hash = ?').run(sha256(token))
+}

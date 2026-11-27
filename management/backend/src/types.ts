@@ -64,6 +64,9 @@ export interface User {
   is_root: boolean
   invited_by: number | null
   created_at: string
+  // Set only for a player signed in with Discord: no account (id 0), and view access to the events
+  // they're a participant in.
+  discord_id?: string
 }
 
 export interface Event {
