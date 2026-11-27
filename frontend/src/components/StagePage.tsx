@@ -13,6 +13,7 @@ import { AddRegular, PeopleAddRegular, TrophyRegular } from '@fluentui/react-ico
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from '../api'
+import { useMediaQuery } from '../hooks/useMediaQuery'
 import { useNotify } from '../hooks/useNotify'
 import { type Polled, usePolled } from '../hooks/usePolled'
 import { useEventCan } from '../session'
@@ -103,6 +104,7 @@ export function StagePage({
   onAddParticipants,
 }: StagePageProps) {
   const styles = useStyles()
+  const isNarrow = useMediaQuery(`(max-width: ${settings.narrowBreakpoint}px)`)
   const notify = useNotify()
   const can = useEventCan()
   const managesStages = can('stages.manage')
@@ -160,16 +162,18 @@ export function StagePage({
     </Button>
   )
   const needsParticipants = `Needs at least 2 ${vocabulary.participant.many}`
+  // In the tab row on a phone the label would crowd out the stage tabs, so it is icon-only there.
   const addMatch = (target: Stage, appearance: 'subtle' | 'primary') => (
     <Button
       appearance={appearance}
+      aria-label={appearance === 'subtle' && isNarrow ? `Add ${vocabulary.match.one}` : undefined}
       className={appearance === 'subtle' && canAddMatch ? styles.tabAction : undefined}
       size={appearance === 'subtle' ? 'small' : 'medium'}
       icon={<AddRegular />}
       disabled={!canAddMatch}
       onClick={() => setEditing({ stage_id: target.id, stage_name: target.name })}
     >
-      Add {vocabulary.match.one}
+      {appearance === 'subtle' && isNarrow ? null : `Add ${vocabulary.match.one}`}
     </Button>
   )
 

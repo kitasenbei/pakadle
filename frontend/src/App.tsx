@@ -13,7 +13,7 @@ import {
   tokens,
 } from '@fluentui/react-components'
 import { AddRegular, ArrowLeftRegular, GavelRegular, PeopleFilled } from '@fluentui/react-icons'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, setAccessToken, setUnauthorizedHandler } from './api'
 import { AddParticipantDialog } from './components/AddParticipantDialog'
 import { BackgroundMenu } from './components/BackgroundMenu'
@@ -27,6 +27,7 @@ import { NewStageDialog } from './components/StageActions'
 import { StagePage } from './components/StagePage'
 import { TOASTER_ID } from './hooks/useNotify'
 import { useEventBackground } from './hooks/useEventBackground'
+import { useMediaQuery } from './hooks/useMediaQuery'
 import { usePolled } from './hooks/usePolled'
 import { EventAccessProvider, type Session, SessionProvider, useSession } from './session'
 import { settings } from './settings'
@@ -49,7 +50,8 @@ const useStyles = makeStyles({
   shell: {
     position: 'relative',
     isolation: 'isolate',
-    height: '100vh',
+    // dvh follows the phone browser's visible area as its address bar comes and goes.
+    height: ['100vh', '100dvh'],
     boxSizing: 'border-box',
     padding: `${tokens.spacingVerticalXL} ${tokens.spacingHorizontalL}`,
     display: 'flex',
@@ -101,7 +103,6 @@ const useStyles = makeStyles({
     gap: tokens.spacingHorizontalXS,
     marginTop: `calc(-1 * ${tokens.spacingVerticalL} - ${tokens.strokeWidthThin})`,
     marginBottom: `calc(-1 * ${tokens.spacingVerticalM})`,
-    overflowX: 'auto',
   },
   sheetRowActions: {
     flexShrink: 0,
@@ -113,7 +114,13 @@ const useStyles = makeStyles({
     marginLeft: 'auto',
     paddingRight: tokens.spacingHorizontalXS,
   },
+  // Only the tabs scroll sideways; the buttons on either side stay put and never overlap them.
   sheetTabs: {
+    flex: '0 1 auto',
+    minWidth: 0,
+    overflowX: 'auto',
+    scrollbarWidth: 'none',
+    scrollPaddingInline: tokens.spacingHorizontalL,
     display: 'flex',
     alignItems: 'flex-start',
     gap: tokens.spacingHorizontalXXS,
@@ -158,7 +165,7 @@ const useStyles = makeStyles({
     minWidth: 0,
   },
   eventName: {
-    flexShrink: 0,
+    minWidth: 0,
     maxWidth: '480px',
     overflow: 'hidden',
     textOverflow: 'ellipsis',
@@ -260,6 +267,8 @@ function Workspace({ eventId, onBack, onSignOut }: WorkspaceProps) {
   const [refereesOpen, setRefereesOpen] = useState(false)
   const [tabSlot, setTabSlot] = useState<HTMLElement | null>(null)
   const [tabEndSlot, setTabEndSlot] = useState<HTMLElement | null>(null)
+  const isNarrow = useMediaQuery(`(max-width: ${settings.narrowBreakpoint}px)`)
+  const selectedTab = useRef<HTMLButtonElement | null>(null)
   const event = usePolled(() => api.getEvent(eventId), `event-${eventId}`, settings.polling.event)
   const stages = usePolled(() => api.getStages(eventId), `stages-${eventId}`, settings.polling.stages)
   const participants = usePolled(
@@ -285,6 +294,11 @@ function Workspace({ eventId, onBack, onSignOut }: WorkspaceProps) {
     setParticipantsOpen(false)
     stages.refresh()
   }
+
+  // The tab strip scrolls sideways on narrow screens; keep the open stage's tab in view.
+  useEffect(() => {
+    selectedTab.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [stage?.id, participantsOpen])
 
   if (event.loading) {
     return (
@@ -344,9 +358,10 @@ function Workspace({ eventId, onBack, onSignOut }: WorkspaceProps) {
                   appearance="primary"
                   icon={<PeopleFilled />}
                   checked={participantsOpen}
+                  aria-label={isNarrow ? vocabulary.participant.Many : undefined}
                   onClick={() => setParticipantsOpen((open) => !open)}
                 >
-                  {vocabulary.participant.Many}
+                  {isNarrow ? null : vocabulary.participant.Many}
                 </ToggleButton>
                 {can('participants.manage') && (
                   <Tooltip content={`Add ${vocabulary.participant.many}`} relationship="label">
@@ -398,6 +413,7 @@ function Workspace({ eventId, onBack, onSignOut }: WorkspaceProps) {
                     type="button"
                     role="tab"
                     aria-selected={selected}
+                    ref={selected ? selectedTab : undefined}
                     className={mergeClasses(styles.sheetTab, selected && styles.sheetTabSelected)}
                     onClick={() => {
                       setStageId(tab.id)
