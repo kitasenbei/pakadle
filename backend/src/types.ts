@@ -97,6 +97,8 @@ export interface Participant {
   // servers, and null when the event hides avatars.
   from_discord: boolean
   avatar_url: string | null
+  // When the player last said when they're free, through their personal link.
+  availability_set_at: string | null
   created_at: string
 }
 

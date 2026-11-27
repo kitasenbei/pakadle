@@ -19,6 +19,7 @@ import { AddParticipantDialog } from './components/AddParticipantDialog'
 import { BackgroundMenu } from './components/BackgroundMenu'
 import { EventsCatalogue } from './components/EventsCatalogue'
 import { JoinScreen, LoginScreen, SetupScreen } from './components/LoginScreen'
+import { AvailabilityScreen } from './components/AvailabilityScreen'
 import { RegisterScreen } from './components/RegisterScreen'
 import { OwnerPage } from './components/OwnerPage'
 import { ParticipantsPanel } from './components/ParticipantsPanel'
@@ -206,6 +207,7 @@ type Route =
   | { page: 'join'; code: string }
   | { page: 'recover' }
   | { page: 'register'; code: string; result: string | null }
+  | { page: 'availability'; code: string; outcome: string | null }
 
 function readRoute(): Route {
   const hash = window.location.hash
@@ -224,6 +226,10 @@ function readRoute(): Route {
   const register = /^#\/register\/([A-Za-z0-9_-]+)(?:\/([a-z]+))?$/.exec(hash)
   if (register) {
     return { page: 'register', code: register[1] ?? '', result: register[2] ?? null }
+  }
+  const availability = /^#\/availability\/([A-Za-z0-9_-]+)(?:\/([a-z]+))?$/.exec(hash)
+  if (availability) {
+    return { page: 'availability', code: availability[1] ?? '', outcome: availability[2] ?? null }
   }
   if (hash === '#/recover') {
     return { page: 'recover' }
@@ -509,7 +515,9 @@ export function App() {
     <FluentProvider theme={lightTheme}>
       <Toaster toasterId={TOASTER_ID} />
       <div className={styles.root}>
-        {route.page === 'register' ? (
+        {route.page === 'availability' ? (
+          <AvailabilityScreen key={`${route.code}/${route.outcome}`} code={route.code} outcome={route.outcome} />
+        ) : route.page === 'register' ? (
           <RegisterScreen key={route.code} code={route.code} result={route.result} />
         ) : route.page === 'setup' ? (
           <SetupScreen key={route.code} code={route.code} onSignedIn={signedIn} />

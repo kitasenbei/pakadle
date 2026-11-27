@@ -353,7 +353,7 @@ function Invites({ policies, events }: { policies: Policy[]; events: EventSummar
 
   return (
     <div className={styles.invites}>
-      <Subtitle2>Invite someone</Subtitle2>
+      <Subtitle2>Invites</Subtitle2>
       <Caption1 className={styles.muted}>
         Send someone a link to join. They'll pick their own handle and password, and start with the access you choose
         below.
@@ -466,8 +466,8 @@ function PeopleManager({ policies, accounts }: ManagerProps & { accounts: boolea
         }}
         onClose={() => setResetting(null)}
       >
-        {resetting?.name} will be signed out everywhere and their current password will stop working. You'll get a
-        one-time link to send them so they can choose a new one.
+        <strong>{resetting?.name}</strong> will be signed out everywhere and their current password will stop working.
+        You'll get a one-time link to send them so they can choose a new one.
       </ConfirmDialog>
       {accounts && <Invites policies={policies} events={eventList} />}
       <RenameDialog

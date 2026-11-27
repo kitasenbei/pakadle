@@ -108,6 +108,7 @@ export interface Participant {
   is_placed: boolean
   from_discord: boolean
   avatar_url: string | null
+  availability_set_at: string | null
   created_at: string
 }
 

@@ -29,8 +29,8 @@ export function SetupNotice({ issued }: { issued: IssuedSetup }) {
       <MessageBarBody>
         <MessageBarTitle>Password link for {issued.user.name}</MessageBarTitle>
         <div className={styles.link}>{url}</div>
-        Send this only to {issued.user.name} so they can choose a password. It works once and expires on {expires}, and
-        you won't be able to see it again.
+        Send this only to <strong>{issued.user.name}</strong> so they can choose a password. It works once and expires
+        on {expires}, and you won't be able to see it again.
       </MessageBarBody>
       <MessageBarActions>
         <Button icon={<CopyRegular />} onClick={() => void navigator.clipboard.writeText(url)}>

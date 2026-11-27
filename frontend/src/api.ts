@@ -108,6 +108,21 @@ export interface Invite {
   expires_at: string
 }
 
+export interface Availability {
+  slots: number[]
+  time_zone: string | null
+  updated_at: string | null
+}
+
+export interface MatchAvailability {
+  players: Array<{ id: number; name: string; status: 'set' | 'not_set' | 'not_discord' }>
+  common: number[]
+}
+
+export function availabilityUrl(code: string): string {
+  return `${window.location.origin}/#/availability/${code}`
+}
+
 export interface Registration {
   code: string | null
   open: boolean
@@ -162,6 +177,20 @@ export const api = {
   getRegistration: (eventId: number) => request<Registration>(`/events/${eventId}/registration`),
   updateRegistration: (eventId: number, changes: { open?: boolean; limit?: number | null; new_link?: boolean }) =>
     request<Registration>(`/events/${eventId}/registration`, json('PUT', changes)),
+  getAvailabilityPage: (code: string) =>
+    request<{
+      event_name: string
+      participant_name: string
+      avatar_url: string | null
+      signed_in: boolean
+      availability: Availability | null
+    }>(`/availability/${encodeURIComponent(code)}`),
+  saveAvailability: (code: string, slots: number[], timeZone: string) =>
+    request<Availability>(`/availability/${encodeURIComponent(code)}`, json('PUT', { slots, time_zone: timeZone })),
+  getMatchAvailability: (id: number) => request<MatchAvailability>(`/matches/${id}/availability`),
+  getParticipantAvailability: (id: number) => request<Availability>(`/participants/${id}/availability`),
+  availabilityLink: (id: number, renew = false) =>
+    request<{ code: string }>(`/participants/${id}/availability-link`, json('POST', { renew })),
   checkInvite: (code: string) =>
     request<{ invited_by: string | null; expires_at: string }>(`/auth/invites/${encodeURIComponent(code)}`),
   join: (code: string, handle: string, password: string, remember: boolean) =>

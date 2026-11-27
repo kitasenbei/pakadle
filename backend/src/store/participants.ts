@@ -15,7 +15,19 @@ function discordAvatarUrl(discordId: string, avatar: string | null): string {
 }
 
 function toParticipant(row: Row): Participant {
-  const { discord_id: discordId, discord_avatar: avatar, show_avatar: showAvatar, ...rest } = row
+  const {
+    discord_id: discordId,
+    discord_avatar: avatar,
+    show_avatar: showAvatar,
+    // The personal link and its session are secrets; availability itself has its own endpoint.
+    availability_code: _code,
+    availability: _availability,
+    availability_time_zone: _timeZone,
+    availability_session_hash: _session,
+    availability_session_expires_at: _sessionExpires,
+    availability_updated_at: availabilityUpdatedAt,
+    ...rest
+  } = row
   const fromDiscord = typeof discordId === 'string'
   return {
     ...(rest as unknown as Participant),
@@ -23,6 +35,7 @@ function toParticipant(row: Row): Participant {
     stays_playing: row.stays_playing === 1,
     is_placed: row.is_placed === 1,
     from_discord: fromDiscord,
+    availability_set_at: typeof availabilityUpdatedAt === 'string' ? availabilityUpdatedAt : null,
     avatar_url:
       fromDiscord && showAvatar === 1 ? discordAvatarUrl(discordId, typeof avatar === 'string' ? avatar : null) : null,
   }

@@ -104,7 +104,7 @@ function Referees({ eventId }: { eventId: number }) {
       {added !== null && (
         <MessageBar intent="success">
           <MessageBarBody>
-            {added} can now referee this {vocabulary.event.one}.
+            <strong>{added}</strong> can now referee this {vocabulary.event.one}.
           </MessageBarBody>
         </MessageBar>
       )}

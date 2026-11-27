@@ -257,6 +257,7 @@ export function StagePage({
       <ShareMatchDialog
         match={sharing}
         eventName={eventName}
+        showFreeTimes={can('participants.manage')}
         onSaveTime={
           can('matches.score')
             ? (match, scheduledTime) => patchMatch(match, { scheduled_time: scheduledTime })

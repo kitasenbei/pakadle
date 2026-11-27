@@ -12,6 +12,7 @@ import {
   Spinner,
   Title3,
   makeStyles,
+  mergeClasses,
   tokens,
 } from '@fluentui/react-components'
 import { EyeOffRegular, EyeRegular } from '@fluentui/react-icons'
@@ -37,11 +38,16 @@ const useStyles = makeStyles({
     backgroundRepeat: 'no-repeat',
   },
   card: {
+    // Visible so a badge can sit across the top edge.
+    overflow: 'visible',
     width: '100%',
     maxWidth: '400px',
     boxSizing: 'border-box',
     padding: tokens.spacingVerticalXXL,
     boxShadow: tokens.shadow28,
+  },
+  wide: {
+    maxWidth: '560px',
   },
   form: {
     display: 'flex',
@@ -70,11 +76,19 @@ const useStyles = makeStyles({
   },
 })
 
-export function AuthCard({ children, onSubmit }: { children: ReactNode; onSubmit: (event: FormEvent) => void }) {
+export function AuthCard({
+  children,
+  wide = false,
+  onSubmit,
+}: {
+  children: ReactNode
+  wide?: boolean
+  onSubmit: (event: FormEvent) => void
+}) {
   const styles = useStyles()
   return (
     <main className={styles.screen}>
-      <Card className={styles.card}>
+      <Card className={mergeClasses(styles.card, wide && styles.wide)}>
         <form className={styles.form} onSubmit={onSubmit}>
           {children}
         </form>
@@ -245,7 +259,7 @@ export function NewPasswordFields({
         />
       </Field>
       <Field
-        label="Repeat it"
+        label="Confirm password"
         validationState={mismatch ? 'error' : 'none'}
         validationMessage={mismatch ? 'The passwords do not match' : undefined}
       >
@@ -419,10 +433,7 @@ export function JoinScreen({ code, onSignedIn }: JoinScreenProps) {
           <MessageBarBody>{error}</MessageBarBody>
         </MessageBar>
       )}
-      <Field
-        label={vocabulary.handle}
-        hint="Organizers use it to find you and add you to events. Pick one nobody else is using."
-      >
+      <Field label={vocabulary.handle} hint="Organizers use it to find you and add you to events.">
         <Input
           value={handle}
           disabled={busy}

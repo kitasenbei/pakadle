@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createApp } from '../src/app'
 import { openDatabase } from '../src/db'
+import { saveAvailability } from '../src/store/availability'
 import { ensureRootUser } from '../src/store/users'
 import { TOKEN, call } from './helpers'
 
@@ -130,4 +131,142 @@ test('only people who manage participants see or change an event’s registratio
   assert.equal((await call(app, 'GET', `/events/${id}/registration`, undefined, null)).status, 401)
   const meta = await call<{ discord_registration: boolean }>(app, 'GET', '/meta')
   assert.equal(meta.body.discord_registration, true)
+})
+
+// Sends a player through Discord for their availability link, the way a browser would.
+async function confirmForAvailability(app: ReturnType<typeof harness>['app'], code: string) {
+  const start = await app.request(`/api/availability/${code}/discord`)
+  const location = start.headers.get('location') ?? ''
+  const state = new URL(location).searchParams.get('state') ?? ''
+  const cookie = (start.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
+  const back = await app.request(`/api/register/discord/callback?code=from-discord&state=${state}`, {
+    headers: { Cookie: cookie },
+  })
+  const session =
+    back.headers
+      .getSetCookie()
+      .find((cookie) => cookie.startsWith('pm_availability='))
+      ?.split(';')[0] ?? ''
+  return { location: back.headers.get('location') ?? '', session }
+}
+
+test('a Discord sign-up says when they are free through a link only they can use', async () => {
+  const { app } = harness()
+  const { id, code } = await openEvent(app)
+  await registerThroughDiscord(app, code)
+  const participant = (await call<{ participants: Array<{ id: number }> }>(app, 'GET', `/events/${id}/participants`))
+    .body.participants[0]!
+
+  const link = await call<{ code: string }>(app, 'POST', `/participants/${participant.id}/availability-link`, {})
+  assert.equal(link.status, 200)
+  const personal = link.body.code
+  const listed = await call<{ participants: Array<Record<string, unknown>> }>(app, 'GET', `/events/${id}/participants`)
+  assert.ok(!('availability_code' in listed.body.participants[0]!), 'the link is not sent out with the list')
+
+  const before = (await (await app.request(`/api/availability/${personal}`)).json()) as Record<string, unknown>
+  assert.deepEqual([before.participant_name, before.signed_in, before.availability], ['Nelly', false, null])
+  const refused = await app.request(`/api/availability/${personal}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ slots: [1, 2] }),
+  })
+  assert.equal(refused.status, 401, 'the link alone cannot change anything')
+
+  const confirmed = await confirmForAvailability(app, personal)
+  const now = Math.floor(Date.now() / (30 * 60 * 1000))
+  assert.equal(confirmed.location, `${PUBLIC}/#/availability/${personal}`)
+  const saved = await app.request(`/api/availability/${personal}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Cookie: confirmed.session },
+    body: JSON.stringify({ slots: [now + 40, now + 38, now + 39, now + 39, now - 500], time_zone: 'America/Lima' }),
+  })
+  assert.equal(saved.status, 200)
+
+  const seen = await call<{ slots: number[]; time_zone: string }>(
+    app,
+    'GET',
+    `/participants/${participant.id}/availability`,
+  )
+  assert.deepEqual(
+    [seen.body.slots, seen.body.time_zone],
+    [[now + 38, now + 39, now + 40], 'America/Lima'],
+    'real dates, sorted, without duplicates or long-past marks',
+  )
+  const after = await call<{ participants: Array<{ availability_set_at: string | null }> }>(
+    app,
+    'GET',
+    `/events/${id}/participants`,
+  )
+  assert.ok(after.body.participants[0]?.availability_set_at)
+
+  const renewed = await call<{ code: string }>(app, 'POST', `/participants/${participant.id}/availability-link`, {
+    renew: true,
+  })
+  assert.equal((await app.request(`/api/availability/${personal}`)).status, 404, 'a new link retires the old one')
+  assert.equal((await app.request(`/api/availability/${renewed.body.code}`)).status, 200)
+})
+
+test('someone else’s Discord account cannot use a player’s link', async () => {
+  const { app, db } = harness()
+  const { id, code } = await openEvent(app)
+  await registerThroughDiscord(app, code)
+  const participant = (await call<{ participants: Array<{ id: number }> }>(app, 'GET', `/events/${id}/participants`))
+    .body.participants[0]!
+  const personal = (await call<{ code: string }>(app, 'POST', `/participants/${participant.id}/availability-link`, {}))
+    .body.code
+
+  // The same database, with Discord now answering as a different account.
+  const intruder = createApp(db, {
+    discord: { clientId: 'client', clientSecret: 'secret' },
+    publicUrl: PUBLIC,
+    fetch: fakeDiscord({ id: '1', username: 'intruder', global_name: null, avatar: null }).fetch,
+  })
+  const attempt = await confirmForAvailability(intruder, personal)
+  assert.equal(attempt.location, `${PUBLIC}/#/availability/${personal}/mismatch`)
+  assert.equal(attempt.session, '', 'no session for the wrong person')
+
+  const added = await call<{ id: number }>(app, 'POST', `/events/${id}/participants`, { name: 'Typed in' })
+  assert.equal(
+    (await call(app, 'POST', `/participants/${added.body.id}/availability-link`, {})).status,
+    400,
+    'players added by hand have no Discord to prove who they are',
+  )
+})
+
+test('a match shows when all its players are free, and who has not said', async () => {
+  const { app, db } = harness()
+  const { id, code } = await openEvent(app)
+  await registerThroughDiscord(app, code)
+  const second = createApp(db, {
+    discord: { clientId: 'client', clientSecret: 'secret' },
+    publicUrl: PUBLIC,
+    fetch: fakeDiscord({ id: '2', username: 'rex', global_name: 'Rex', avatar: null }).fetch,
+  })
+  await registerThroughDiscord(second, code)
+  const players = (await call<{ participants: Array<{ id: number }> }>(app, 'GET', `/events/${id}/participants`)).body
+    .participants
+  for (const player of players) {
+    await call(app, 'PUT', `/participants/${player.id}`, { is_registered: true })
+  }
+  await call(app, 'POST', `/events/${id}/stages/generate`, { format: 'single_elimination', options: {} })
+  const stage = (await call<{ stages: Array<{ id: number }> }>(app, 'GET', `/events/${id}/stages`)).body.stages[0]!
+  const match = (await call<{ matches: Array<{ id: number }> }>(app, 'GET', `/stages/${stage.id}/matches`)).body
+    .matches[0]!
+
+  const now = Math.floor(Date.now() / (30 * 60 * 1000))
+  saveAvailability(db, players[0]!.id, [now + 10, now + 11, now + 12, now + 13], 'Asia/Tokyo')
+  const waiting = await call<{ players: Array<{ name: string; status: string }>; common: number[] }>(
+    app,
+    'GET',
+    `/matches/${match.id}/availability`,
+  )
+  assert.deepEqual(waiting.body.players.map((player) => [player.name, player.status]).sort(), [
+    ['Nelly', 'set'],
+    ['Rex', 'not_set'],
+  ])
+
+  saveAvailability(db, players[1]!.id, [now + 12, now + 13, now + 14, now - 3], 'America/Lima')
+  const both = await call<{ common: number[] }>(app, 'GET', `/matches/${match.id}/availability`)
+  assert.deepEqual(both.body.common, [now + 12, now + 13], 'only the hours they share, from now on')
+  assert.equal((await call(app, 'GET', `/matches/${match.id}/availability`, undefined, null)).status, 401)
 })

@@ -14,10 +14,11 @@ import {
   makeStyles,
   tokens,
 } from '@fluentui/react-components'
-import { ChevronLeftRegular, ChevronRightRegular, DeleteRegular } from '@fluentui/react-icons'
+import { CalendarClockRegular, ChevronLeftRegular, ChevronRightRegular, DeleteRegular } from '@fluentui/react-icons'
 import { useState } from 'react'
 import { api } from '../api'
 import { useNotify } from '../hooks/useNotify'
+import { PlayerTimeDialog } from './PlayerTimeDialog'
 import { RegistrationCard } from './RegistrationCard'
 import { useEventCan, useSession } from '../session'
 import { settings } from '../settings'
@@ -73,6 +74,14 @@ const useStyles = makeStyles({
     borderRadius: tokens.borderRadiusMedium,
     boxShadow: tokens.shadow4,
   },
+  timeColumn: {
+    width: '110px',
+  },
+  none: {
+    color: tokens.colorNeutralForeground3,
+    fontSize: tokens.fontSizeBase200,
+    whiteSpace: 'nowrap',
+  },
   statusColumn: {
     width: '92px',
   },
@@ -92,6 +101,7 @@ export function ParticipantsPanel({ eventId, participants, onChanged }: Particip
   const notify = useNotify()
   const canManage = useEventCan()('participants.manage')
   const { discord_registration: discordRegistration } = useSession().meta
+  const [timing, setTiming] = useState<Participant | null>(null)
   const [requestedPage, setRequestedPage] = useState(0)
   const pageCount = Math.max(1, Math.ceil(participants.length / PAGE_SIZE))
   const page = Math.min(requestedPage, pageCount - 1)
@@ -109,11 +119,13 @@ export function ParticipantsPanel({ eventId, participants, onChanged }: Particip
   return (
     <div className={styles.panel}>
       {discordRegistration && canManage && <RegistrationCard eventId={eventId} />}
+      <PlayerTimeDialog participant={timing} onClose={() => setTiming(null)} />
       <div className={styles.tableWrap}>
         <Table aria-label={vocabulary.participant.Many}>
           <TableHeader>
             <TableRow>
               <TableHeaderCell>{vocabulary.participant.One}</TableHeaderCell>
+              {discordRegistration && <TableHeaderCell className={styles.timeColumn}>Availability</TableHeaderCell>}
               <TableHeaderCell className={styles.statusColumn}>Registered</TableHeaderCell>
               <TableHeaderCell className={styles.actionColumn} />
             </TableRow>
@@ -146,6 +158,22 @@ export function ParticipantsPanel({ eventId, participants, onChanged }: Particip
                     </span>
                   </TableCellLayout>
                 </TableCell>
+                {discordRegistration && (
+                  <TableCell>
+                    {participant.from_discord && canManage ? (
+                      <Button
+                        appearance="subtle"
+                        size="small"
+                        icon={<CalendarClockRegular />}
+                        onClick={() => setTiming(participant)}
+                      >
+                        {participant.availability_set_at ? 'Set' : 'Not set'}
+                      </Button>
+                    ) : (
+                      <span className={styles.none}>Not applicable</span>
+                    )}
+                  </TableCell>
+                )}
                 <TableCell>
                   <Switch
                     checked={participant.is_registered}
