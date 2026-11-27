@@ -5,6 +5,7 @@ import { AppError } from '../errors'
 import { type AppEnv, parseBody, requireMatch } from '../http'
 import { LIMITS } from '../limits'
 import { applyMatchPatch } from '../services/matchUpdates'
+import { matchAvailability } from '../store/availability'
 import { eventPermissions } from '../store/access'
 import { MATCH_STATUSES } from '../types'
 
@@ -29,6 +30,13 @@ const matchPatchSchema = z.object({
 
 export function matchRoutes(db: Db): Hono<AppEnv> {
   const router = new Hono<AppEnv>()
+
+  // When the match's players are all free, for the organizer picking a time.
+  router.get('/:id/availability', (c) => {
+    const { match } = requireMatch(db, c, 'participants.manage')
+    const seated = match.slots.flatMap((slot) => (slot.participant_id === null ? [] : [slot.participant_id]))
+    return c.json(matchAvailability(db, seated))
+  })
 
   router.put('/:id', async (c) => {
     const { match, event } = requireMatch(db, c, 'matches.score')

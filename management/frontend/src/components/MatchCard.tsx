@@ -17,7 +17,14 @@ import {
   mergeClasses,
   tokens,
 } from '@fluentui/react-components'
-import { CheckmarkCircleRegular, CircleRegular, EditRegular, FlagRegular, TrophyRegular } from '@fluentui/react-icons'
+import {
+  CheckmarkCircleRegular,
+  CircleRegular,
+  EditRegular,
+  FlagRegular,
+  ShareRegular,
+  TrophyRegular,
+} from '@fluentui/react-icons'
 import { type ReactNode, useRef, useState } from 'react'
 import { cardHeight } from '../layout'
 import { useEventCan } from '../session'
@@ -35,6 +42,16 @@ const useStyles = makeStyles({
     borderRadius: tokens.borderRadiusMedium,
     boxShadow: tokens.shadow4,
     overflow: 'hidden',
+  },
+  // A bye is a spot with no opponent: it is never played, so it looks like a placeholder.
+  bye: {
+    border: `${tokens.strokeWidthThin} dashed ${tokens.colorNeutralStroke1}`,
+    boxShadow: 'none',
+    backgroundImage: `repeating-linear-gradient(135deg, ${tokens.colorNeutralBackground2} 0 6px, ${tokens.colorNeutralBackground3} 6px 12px)`,
+    color: tokens.colorNeutralForeground3,
+  },
+  byeHeader: {
+    backgroundColor: 'transparent',
   },
   live: {
     border: `${tokens.strokeWidthThick} solid ${tokens.colorPaletteRedBorderActive}`,
@@ -288,10 +305,12 @@ interface SideRowProps {
   match: Match
   slot: MatchSlot
   divider: boolean
+  // What an empty side says: TBD while a player may still arrive, Bye when nobody will.
+  emptyLabel: string
   onPatch: (match: Match, patch: MatchPatch) => void
 }
 
-function SideRow({ match, slot, divider, onPatch }: SideRowProps) {
+function SideRow({ match, slot, divider, emptyLabel, onPatch }: SideRowProps) {
   const styles = useStyles()
   const name = slot.participant_name
   const isWinner = slot.placing === 1
@@ -326,9 +345,16 @@ function SideRow({ match, slot, divider, onPatch }: SideRowProps) {
           {ordinal(slot.placing)}
         </Badge>
       )}
-      {name !== null && <Avatar size={24} name={name} aria-hidden />}
+      {name !== null && (
+        <Avatar
+          size={24}
+          name={name}
+          image={slot.avatar_url ? { src: slot.avatar_url, alt: '' } : undefined}
+          aria-hidden
+        />
+      )}
       <span className={mergeClasses(styles.name, isWinner && styles.nameWinner, name === null && styles.nameUnknown)}>
-        {name ?? vocabulary.emptySide}
+        {name ?? emptyLabel}
       </span>
       {slot.forfeited && (
         <Badge appearance="tint" size="small" color="severe">
@@ -404,14 +430,24 @@ function SideRow({ match, slot, divider, onPatch }: SideRowProps) {
   )
 }
 
+// In a bye only one player ever takes part. Until they arrive the first empty side waits for
+// them (TBD); every other empty side is the bye.
+function emptyLabel(match: Match, slot: MatchSlot): string {
+  if (!match.is_bye) return vocabulary.emptySide
+  const seated = match.slots.some((candidate) => candidate.participant_id !== null)
+  const firstEmpty = match.slots.find((candidate) => candidate.participant_id === null)
+  return !seated && firstEmpty?.slot === slot.slot ? vocabulary.emptySide : vocabulary.bye
+}
+
 export interface MatchCardProps {
   match: Match
   showRound: boolean
   onEdit: (match: Match) => void
   onPatch: (match: Match, patch: MatchPatch) => void
+  onShare: (match: Match) => void
 }
 
-export function MatchCard({ match, showRound, onEdit, onPatch }: MatchCardProps) {
+export function MatchCard({ match, showRound, onEdit, onPatch, onShare }: MatchCardProps) {
   const styles = useStyles()
   const canScore = useEventCan()('matches.score')
   const statusLabel = match.is_bye ? vocabulary.bye : vocabulary.statuses[match.match_status]
@@ -431,10 +467,11 @@ export function MatchCard({ match, showRound, onEdit, onPatch }: MatchCardProps)
         styles.card,
         match.is_completed && styles.completed,
         match.match_status === 'in_progress' && styles.live,
+        match.is_bye && styles.bye,
       )}
       style={{ height: cardHeight(match) }}
     >
-      <div className={styles.header}>
+      <div className={mergeClasses(styles.header, match.is_bye && styles.byeHeader)}>
         <Caption1Strong className={styles.roundName}>
           {showRound ? (match.round_name ?? `${vocabulary.match.One} ${match.id}`) : scheduled}
         </Caption1Strong>
@@ -472,6 +509,15 @@ export function MatchCard({ match, showRound, onEdit, onPatch }: MatchCardProps)
             </MenuPopover>
           </Menu>
         )}
+        {!match.is_bye && (
+          <Button
+            appearance="subtle"
+            size="small"
+            icon={<ShareRegular />}
+            aria-label={`Share ${vocabulary.match.one}`}
+            onClick={() => onShare(match)}
+          />
+        )}
         {canScore && (
           <Button
             appearance="subtle"
@@ -483,7 +529,14 @@ export function MatchCard({ match, showRound, onEdit, onPatch }: MatchCardProps)
         )}
       </div>
       {match.slots.map((slot, index) => (
-        <SideRow key={slot.slot} match={match} slot={slot} divider={index < match.slots.length - 1} onPatch={onPatch} />
+        <SideRow
+          key={slot.slot}
+          match={match}
+          slot={slot}
+          divider={index < match.slots.length - 1}
+          emptyLabel={emptyLabel(match, slot)}
+          onPatch={onPatch}
+        />
       ))}
     </div>
   )

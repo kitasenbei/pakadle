@@ -30,6 +30,8 @@ export interface StageLayout {
   positions: Map<number, Point>
   connectors: Connector[]
   columnLabels: ColumnLabel[]
+  // One vertical lane per column of cards, for drawing alternating bands behind them.
+  lanes: Array<{ x: number; width: number }>
   labelled: Set<number>
   width: number
   height: number
@@ -160,7 +162,13 @@ export function layoutStage(matches: Match[]): StageLayout {
       height = Math.max(height, position.y + cardHeight(match) + padding)
     }
   }
-  return { positions, connectors, columnLabels, labelled, width, height }
+  const depths = Math.max(0, ...columns.keys()) + 1
+  const lanes = Array.from({ length: columns.size === 0 ? 0 : depths }, (_, depth) => {
+    const x = Math.max(0, padding + depth * (cardWidth + columnGap) - columnGap / 2)
+    const right = Math.min(width, padding + depth * (cardWidth + columnGap) + cardWidth + columnGap / 2)
+    return { x, width: right - x }
+  })
+  return { positions, connectors, columnLabels, lanes, labelled, width, height }
 }
 
 export function groupByRound(matches: Match[]): RoundGroup[] {

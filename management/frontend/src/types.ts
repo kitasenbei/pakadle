@@ -108,6 +108,7 @@ export interface Participant {
   is_placed: boolean
   from_discord: boolean
   avatar_url: string | null
+  availability_set_at: string | null
   created_at: string
 }
 
@@ -126,6 +127,7 @@ export interface MatchSlot {
   slot: number
   participant_id: number | null
   participant_name: string | null
+  avatar_url: string | null
   score: number | null
   placing: number | null
   forfeited: boolean

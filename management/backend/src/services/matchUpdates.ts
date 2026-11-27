@@ -26,7 +26,7 @@ export interface MatchPatch {
   slots?: SlotPatch[]
 }
 
-type SlotState = Omit<MatchSlot, 'participant_name'>
+type SlotState = Omit<MatchSlot, 'participant_name' | 'avatar_url'>
 
 function resize(slots: SlotState[], slotCount: number): SlotState[] {
   if (slotCount < 1 || slotCount > LIMITS.slots_per_match) {

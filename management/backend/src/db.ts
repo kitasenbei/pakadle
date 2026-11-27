@@ -228,6 +228,21 @@ function discordRegistration(db: Db): void {
   `)
 }
 
+// A Discord-registered player can say when they're free through a personal link, after proving
+// with Discord that they are that player. Times are real dates: half-hours counted from the Unix
+// epoch (UTC), so a mark means one specific day and time.
+function availability(db: Db): void {
+  db.exec(`
+    ALTER TABLE participants ADD COLUMN availability_code TEXT;
+    ALTER TABLE participants ADD COLUMN availability TEXT;
+    ALTER TABLE participants ADD COLUMN availability_time_zone TEXT;
+    ALTER TABLE participants ADD COLUMN availability_updated_at TEXT;
+    ALTER TABLE participants ADD COLUMN availability_session_hash TEXT;
+    ALTER TABLE participants ADD COLUMN availability_session_expires_at TEXT;
+    CREATE UNIQUE INDEX ux_participants_availability_code ON participants (availability_code);
+  `)
+}
+
 const MIGRATIONS: Array<(db: Db) => void> = [
   baseline,
   addEventColor,
@@ -236,6 +251,7 @@ const MIGRATIONS: Array<(db: Db) => void> = [
   trashAndModeration,
   invites,
   discordRegistration,
+  availability,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length

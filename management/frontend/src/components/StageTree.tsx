@@ -34,6 +34,14 @@ const useStyles = makeStyles({
   canvas: {
     position: 'relative',
   },
+  // Every other column gets a soft darker band, so each round reads as its own lane.
+  lane: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.1)',
+    pointerEvents: 'none',
+  },
   connectors: {
     position: 'absolute',
     top: 0,
@@ -100,6 +108,11 @@ function WideTree({ matches, ...cardProps }: StageTreeProps) {
   return (
     <div className={styles.scroller}>
       <div className={styles.canvas} style={{ width: layout.width, height: layout.height }}>
+        {layout.lanes.map((lane, index) =>
+          index % 2 === 1 ? (
+            <div key={lane.x} className={styles.lane} style={{ left: lane.x, width: lane.width }} aria-hidden />
+          ) : null,
+        )}
         <svg className={styles.connectors} width={layout.width} height={layout.height} aria-hidden>
           {layout.connectors.map((connector) => (
             <path

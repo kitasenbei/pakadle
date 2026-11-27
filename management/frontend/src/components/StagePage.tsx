@@ -21,6 +21,7 @@ import { settings } from '../settings'
 import type { GenerateRequest, Match, MatchCreate, MatchDraft, MatchPatch, Participant, Stage } from '../types'
 import { count, vocabulary } from '../vocabulary'
 import { MatchEditDialog } from './MatchEditDialog'
+import { ShareMatchDialog } from './ShareMatchDialog'
 import { DeleteStagesButton, GenerateButton } from './StageActions'
 import { StageTree } from './StageTree'
 
@@ -84,6 +85,7 @@ const useStyles = makeStyles({
 
 export interface StagePageProps {
   eventId: number
+  eventName: string
   stages: Polled<{ stages: Stage[] }>
   stage: Stage | null
   tabSlot: HTMLElement | null
@@ -95,6 +97,7 @@ export interface StagePageProps {
 
 export function StagePage({
   eventId,
+  eventName,
   stages,
   stage,
   tabSlot,
@@ -109,6 +112,7 @@ export function StagePage({
   const can = useEventCan()
   const managesStages = can('stages.manage')
   const [editing, setEditing] = useState<Match | MatchDraft | null>(null)
+  const [sharing, setSharing] = useState<Match | null>(null)
   const stageId = stage?.id ?? null
   const matches = usePolled(
     stageId === null ? null : () => api.getStageMatches(stageId),
@@ -240,7 +244,7 @@ export function StagePage({
       {matches.loading ? (
         <Spinner size="large" label={`Loading ${vocabulary.match.many}...`} />
       ) : matches.data && hasMatches ? (
-        <StageTree matches={matches.data.matches} onEdit={setEditing} onPatch={patchMatch} />
+        <StageTree matches={matches.data.matches} onEdit={setEditing} onPatch={patchMatch} onShare={setSharing} />
       ) : (
         <Card className={styles.empty}>
           <Title3>No {vocabulary.match.many} yet</Title3>
@@ -250,6 +254,17 @@ export function StagePage({
             : can('participants.manage') && addParticipants}
         </Card>
       )}
+      <ShareMatchDialog
+        match={sharing}
+        eventName={eventName}
+        showFreeTimes={can('participants.manage')}
+        onSaveTime={
+          can('matches.score')
+            ? (match, scheduledTime) => patchMatch(match, { scheduled_time: scheduledTime })
+            : undefined
+        }
+        onClose={() => setSharing(null)}
+      />
       <MatchEditDialog
         target={editing}
         participants={participants}
