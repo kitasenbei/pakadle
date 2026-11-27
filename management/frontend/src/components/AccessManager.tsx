@@ -326,7 +326,16 @@ function RenameDialog({
 }
 
 // Invites: links that become accounts when used. The person picks their own handle and password.
-function Invites({ policies, events }: { policies: Policy[]; events: EventSummary[] }) {
+// organizersOnly: an ambassador's invites, which always make an organizer of their own events.
+export function Invites({
+  policies,
+  events,
+  organizersOnly = false,
+}: {
+  policies: Policy[]
+  events: EventSummary[]
+  organizersOnly?: boolean
+}) {
   const styles = useStyles()
   const { meta } = useSession()
   const invites = usePolled(api.getInvites, 'invites', settings.polling.events)
@@ -361,8 +370,9 @@ function Invites({ policies, events }: { policies: Policy[]; events: EventSummar
     <div className={styles.invites}>
       <Subtitle2>Invites</Subtitle2>
       <Caption1 className={styles.muted}>
-        Send someone a link to join. They'll pick their own handle and password, and start with the access you choose
-        below.
+        {organizersOnly
+          ? "Send someone a link to join as an organizer. They'll pick their own handle and password, and can run their own events."
+          : "Send someone a link to join. They'll pick their own handle and password, and start with the access you choose below."}
       </Caption1>
       {error !== null && (
         <MessageBar intent="error">
@@ -371,14 +381,16 @@ function Invites({ policies, events }: { policies: Policy[]; events: EventSummar
       )}
       {created !== null && <InviteNotice created={created} />}
       <div className={styles.form}>
-        <GrantFields value={grant} policies={policies} events={events} disabled={busy} onChange={setGrant} />
+        {!organizersOnly && (
+          <GrantFields value={grant} policies={policies} events={events} disabled={busy} onChange={setGrant} />
+        )}
         <Button
           appearance="primary"
           icon={<AddRegular />}
-          disabled={busy || !grantReady(grant)}
+          disabled={busy || (!organizersOnly && !grantReady(grant))}
           onClick={() =>
             void run(async () => {
-              setCreated(await api.createInvite(grant))
+              setCreated(await api.createInvite(organizersOnly ? undefined : grant))
             })
           }
         >

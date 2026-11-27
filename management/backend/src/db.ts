@@ -179,6 +179,11 @@ function trashAndModeration(db: Db): void {
     ALTER TABLE users ADD COLUMN deleted_at TEXT;
     ALTER TABLE users ADD COLUMN deleted_by INTEGER REFERENCES users (id) ON DELETE SET NULL;
   `)
+  addMissingDefaultPolicies(db)
+}
+
+// Adds any built-in policy the database does not have yet, by name.
+function addMissingDefaultPolicies(db: Db): void {
   const exists = db.prepare('SELECT 1 FROM policies WHERE name = ? COLLATE NOCASE')
   const insertPolicy = db.prepare('INSERT INTO policies (name, system_key) VALUES (?, ?)')
   const insertPermission = db.prepare('INSERT INTO policy_permissions (policy_id, permission) VALUES (?, ?)')
@@ -283,6 +288,16 @@ function organizerBans(db: Db): void {
   `)
 }
 
+// Ambassadors invite new organizers. The Owner policy gains the new permission, and the built-in
+// Pakadle Ambassador policy is added.
+function ambassadors(db: Db): void {
+  db.prepare(
+    `INSERT OR IGNORE INTO policy_permissions (policy_id, permission)
+    SELECT id, 'organizers.invite' FROM policies WHERE system_key = 'owner'`,
+  ).run()
+  addMissingDefaultPolicies(db)
+}
+
 const MIGRATIONS: Array<(db: Db) => void> = [
   baseline,
   addEventColor,
@@ -295,6 +310,7 @@ const MIGRATIONS: Array<(db: Db) => void> = [
   imageFocus,
   playerSessions,
   organizerBans,
+  ambassadors,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length

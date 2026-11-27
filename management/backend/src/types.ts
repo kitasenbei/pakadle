@@ -14,6 +14,7 @@ export const PERMISSIONS = [
   'referees.manage',
   'people.manage',
   'tokens.issue',
+  'organizers.invite',
   'policies.manage',
 ] as const
 export type Permission = (typeof PERMISSIONS)[number]
@@ -22,10 +23,16 @@ export const GLOBAL_PERMISSIONS: readonly Permission[] = [
   'events.create',
   'people.manage',
   'tokens.issue',
+  'organizers.invite',
   'policies.manage',
 ]
 
-export const NON_DELEGABLE_PERMISSIONS: readonly Permission[] = ['people.manage', 'tokens.issue', 'policies.manage']
+export const NON_DELEGABLE_PERMISSIONS: readonly Permission[] = [
+  'people.manage',
+  'tokens.issue',
+  'organizers.invite',
+  'policies.manage',
+]
 
 export type SystemPolicy = 'owner' | 'referee'
 

@@ -31,6 +31,7 @@ const PERMISSION_LABELS: Record<Permission, string> = {
   'referees.manage': 'Invite referees',
   'people.manage': 'Manage people and their access',
   'tokens.issue': 'Create accounts and reset passwords',
+  'organizers.invite': 'Invite organizers',
   'policies.manage': 'Manage policies',
 }
 

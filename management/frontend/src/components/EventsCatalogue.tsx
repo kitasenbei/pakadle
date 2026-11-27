@@ -34,6 +34,7 @@ import {
   KeyRegular,
   MoreHorizontalRegular,
   PeopleRegular,
+  PersonAddRegular,
   PersonProhibitedRegular,
   ShieldPersonRegular,
 } from '@fluentui/react-icons'
@@ -51,6 +52,7 @@ import { EventDialog, type EventDialogTarget } from './EventDialog'
 import { PeopleDialog } from './PeopleDialog'
 import { Note } from './Note'
 import { BansDialog } from './BansDialog'
+import { InviteOrganizersDialog } from './InviteOrganizersDialog'
 import { ListPager, ListSearch } from './ListControls'
 import { PasswordDialog } from './PasswordDialog'
 import { SignOutButton } from './SignOutButton'
@@ -316,6 +318,7 @@ export function EventsCatalogue({ onOpen, onOwner, onSignOut }: EventsCatalogueP
   // The main account, signed in with its recovery key, is asked to set a password straight away.
   const [passwordOpen, setPasswordOpen] = useState(!hasPassword && !isPlayer)
   const [bansOpen, setBansOpen] = useState(false)
+  const [invitingOrganizers, setInvitingOrganizers] = useState(false)
   const can = useCan()
   const events = usePolled(api.getEvents, 'events', settings.polling.events)
   const [peopleOpen, setPeopleOpen] = useState(false)
@@ -436,6 +439,11 @@ export function EventsCatalogue({ onOpen, onOwner, onSignOut }: EventsCatalogueP
             Password
           </Button>
         )}
+        {can('organizers.invite') && !can('tokens.issue') && (
+          <Button icon={<PersonAddRegular />} onClick={() => setInvitingOrganizers(true)}>
+            Invite organizers
+          </Button>
+        )}
         {!isPlayer && (can('events.create') || isOwner) && (
           <Button icon={<PersonProhibitedRegular />} onClick={() => setBansOpen(true)}>
             Banned
@@ -444,6 +452,7 @@ export function EventsCatalogue({ onOpen, onOwner, onSignOut }: EventsCatalogueP
         <SignOutButton labelled onSignOut={onSignOut} />
       </div>
       <BansDialog open={bansOpen} onClose={() => setBansOpen(false)} />
+      <InviteOrganizersDialog open={invitingOrganizers} onClose={() => setInvitingOrganizers(false)} />
       <PasswordDialog open={passwordOpen} onClose={() => setPasswordOpen(false)} onChanged={refresh} />
       {managesPeople && <PeopleDialog open={peopleOpen} onClose={() => setPeopleOpen(false)} />}
       <EventDialog target={dialog} onSubmit={submit} onClose={() => setDialog(null)} />
