@@ -18,7 +18,7 @@ import { api, setUnauthorizedHandler } from './api'
 import { AddParticipantDialog } from './components/AddParticipantDialog'
 import { BackgroundMenu } from './components/BackgroundMenu'
 import { EventsCatalogue } from './components/EventsCatalogue'
-import { LoginScreen, SetupScreen } from './components/LoginScreen'
+import { JoinScreen, LoginScreen, SetupScreen } from './components/LoginScreen'
 import { OwnerPage } from './components/OwnerPage'
 import { ParticipantsPanel } from './components/ParticipantsPanel'
 import { RefereesDialog } from './components/RefereesDialog'
@@ -198,13 +198,21 @@ const useStyles = makeStyles({
 })
 
 type Route =
-  { page: 'catalogue' } | { page: 'owner' } | { page: 'event'; eventId: number } | { page: 'setup'; code: string }
+  | { page: 'catalogue' }
+  | { page: 'owner' }
+  | { page: 'event'; eventId: number }
+  | { page: 'setup'; code: string }
+  | { page: 'join'; code: string }
 
 function readRoute(): Route {
   const hash = window.location.hash
   const setup = /^#\/setup\/([A-Za-z0-9_-]+)$/.exec(hash)
   if (setup) {
     return { page: 'setup', code: setup[1] ?? '' }
+  }
+  const join = /^#\/join\/([A-Za-z0-9_-]+)$/.exec(hash)
+  if (join) {
+    return { page: 'join', code: join[1] ?? '' }
   }
   const match = /^#\/events\/(\d+)$/.exec(hash)
   if (match) {
@@ -480,7 +488,7 @@ export function App() {
   }, [load])
 
   const signedIn = () => {
-    if (route.page === 'setup') {
+    if (route.page === 'setup' || route.page === 'join') {
       navigate('')
     }
     void load()
@@ -492,6 +500,8 @@ export function App() {
       <div className={styles.root}>
         {route.page === 'setup' ? (
           <SetupScreen key={route.code} code={route.code} onSignedIn={signedIn} />
+        ) : route.page === 'join' ? (
+          <JoinScreen key={route.code} code={route.code} onSignedIn={signedIn} />
         ) : checking ? (
           <div className={styles.checking}>
             <Spinner size="large" label="Signing in..." />

@@ -5,7 +5,14 @@ import {
   AccordionPanel,
   Badge,
   Button,
+  Caption1,
   Checkbox,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
   Dropdown,
   Field,
   InfoLabel,
@@ -16,6 +23,7 @@ import {
   Popover,
   PopoverSurface,
   PopoverTrigger,
+  Subtitle2,
   Tab,
   TabList,
   Tag,
@@ -24,16 +32,16 @@ import {
   makeStyles,
   tokens,
 } from '@fluentui/react-components'
-import { AddRegular, DeleteRegular, KeyResetRegular } from '@fluentui/react-icons'
+import { AddRegular, DeleteRegular, EditRegular, KeyResetRegular } from '@fluentui/react-icons'
 import { type FormEvent, useState } from 'react'
-import { type IssuedSetup, api, errorMessage } from '../api'
+import { type CreatedInvite, type Invite, type IssuedSetup, api, errorMessage } from '../api'
 import { usePolled } from '../hooks/usePolled'
 import { useCan, useSession } from '../session'
 import { settings } from '../settings'
 import type { EventSummary, GrantInput, GrantScope, Person, Policy } from '../types'
 import { vocabulary } from '../vocabulary'
 import { ConfirmDialog } from './ConfirmDialog'
-import { SetupNotice } from './SetupNotice'
+import { InviteNotice, SetupNotice } from './SetupNotice'
 import { TrashPanel } from './TrashPanel'
 
 const useStyles = makeStyles({
@@ -96,6 +104,21 @@ const useStyles = makeStyles({
     display: 'flex',
     gap: tokens.spacingHorizontalS,
     paddingTop: tokens.spacingVerticalM,
+  },
+  invites: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: tokens.spacingVerticalS,
+    paddingBottom: tokens.spacingVerticalM,
+  },
+  inviteWhat: {
+    flexGrow: 1,
+    minWidth: 0,
+    display: 'flex',
+    flexDirection: 'column',
+  },
+  muted: {
+    color: tokens.colorNeutralForeground3,
   },
   policyHeader: {
     display: 'flex',
@@ -217,6 +240,167 @@ function AddAccess({ person, policies, events, busy, onAdd }: AddAccessProps) {
   )
 }
 
+function RenameDialog({
+  person,
+  onClose,
+  onRenamed,
+}: {
+  person: Person | null
+  onClose: () => void
+  onRenamed: () => void
+}) {
+  const styles = useStyles()
+  const { meta } = useSession()
+  const [name, setName] = useState('')
+  const [shown, setShown] = useState<Person | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  if (person !== null && person !== shown) {
+    setShown(person)
+    setName(person.name)
+    setError(null)
+  }
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!person) return
+    setBusy(true)
+    setError(null)
+    try {
+      await api.renameUser(person.id, name.trim())
+      onRenamed()
+      onClose()
+    } catch (reason) {
+      setError(errorMessage(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open={person !== null} onOpenChange={(_, data) => !data.open && !busy && onClose()}>
+      <DialogSurface>
+        <form onSubmit={submit}>
+          <DialogBody>
+            <DialogTitle>Change {shown?.name}'s handle</DialogTitle>
+            <DialogContent>
+              <div className={styles.grantForm}>
+                {error !== null && (
+                  <MessageBar intent="error">
+                    <MessageBarBody>{error}</MessageBarBody>
+                  </MessageBar>
+                )}
+                <Field label={{ children: <InfoLabel info={vocabulary.handleHelp}>{vocabulary.handle}</InfoLabel> }}>
+                  <Input
+                    value={name}
+                    maxLength={meta.limits.name_length}
+                    disabled={busy}
+                    autoFocus
+                    onChange={(_, data) => setName(data.value)}
+                  />
+                </Field>
+              </div>
+            </DialogContent>
+            <DialogActions>
+              <Button appearance="secondary" disabled={busy} onClick={onClose}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                appearance="primary"
+                disabled={busy || name.trim() === '' || name.trim() === shown?.name}
+              >
+                Save
+              </Button>
+            </DialogActions>
+          </DialogBody>
+        </form>
+      </DialogSurface>
+    </Dialog>
+  )
+}
+
+// Invites: links that become accounts when used. The person picks their own handle and password.
+function Invites({ policies, events }: { policies: Policy[]; events: EventSummary[] }) {
+  const styles = useStyles()
+  const { meta } = useSession()
+  const invites = usePolled(api.getInvites, 'invites', settings.polling.events)
+  const [grant, setGrant] = useState<GrantInput>(() => defaultGrant(policies))
+  const [created, setCreated] = useState<CreatedInvite | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const scopeLabel = (scope: GrantScope) => meta.scopes.find((candidate) => candidate.id === scope)?.label ?? scope
+
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await action()
+      invites.refresh()
+    } catch (reason) {
+      setError(errorMessage(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const access = (invite: Invite) =>
+    invite.policy_name === null || invite.scope === null
+      ? 'No access'
+      : [invite.policy_name, invite.scope === 'event' ? invite.event_name : scopeLabel(invite.scope)]
+          .filter(Boolean)
+          .join(' · ')
+
+  return (
+    <div className={styles.invites}>
+      <Subtitle2>Invite someone</Subtitle2>
+      <Caption1 className={styles.muted}>
+        They open the link and pick their own handle and password. Choose what they can do once they join.
+      </Caption1>
+      {error !== null && (
+        <MessageBar intent="error">
+          <MessageBarBody>{error}</MessageBarBody>
+        </MessageBar>
+      )}
+      {created !== null && <InviteNotice created={created} />}
+      <div className={styles.form}>
+        <GrantFields value={grant} policies={policies} events={events} disabled={busy} onChange={setGrant} />
+        <Button
+          appearance="primary"
+          icon={<AddRegular />}
+          disabled={busy || !grantReady(grant)}
+          onClick={() =>
+            void run(async () => {
+              setCreated(await api.createInvite(grant))
+            })
+          }
+        >
+          Create invite
+        </Button>
+      </div>
+      {(invites.data?.invites ?? []).map((invite) => (
+        <div key={invite.id} className={styles.person}>
+          <span className={styles.inviteWhat}>
+            <span>{access(invite)}</span>
+            <Caption1 className={styles.muted}>
+              {invite.created_by_name ? `Invited by ${invite.created_by_name} · ` : ''}until{' '}
+              {new Date(invite.expires_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+            </Caption1>
+          </span>
+          <Tooltip content="Revoke invite" relationship="label">
+            <Button
+              appearance="subtle"
+              icon={<DeleteRegular />}
+              disabled={busy}
+              onClick={() => void run(() => api.revokeInvite(invite.id).then(() => undefined))}
+            />
+          </Tooltip>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 interface ManagerProps {
   policies: Policy[]
   refreshPolicies: () => void
@@ -224,12 +408,12 @@ interface ManagerProps {
 
 function PeopleManager({ policies, accounts }: ManagerProps & { accounts: boolean }) {
   const styles = useStyles()
-  const { user: me, meta } = useSession()
+  const { user: me, meta, refresh } = useSession()
   const can = useCan()
   const people = usePolled(api.getUsers, 'people', settings.polling.events)
   const events = usePolled(api.getEvents, 'people-events', settings.polling.events)
   const eventList = events.data?.events ?? []
-  const [name, setName] = useState('')
+  const [renaming, setRenaming] = useState<Person | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [issued, setIssued] = useState<IssuedSetup | null>(null)
@@ -259,15 +443,6 @@ function PeopleManager({ policies, accounts }: ManagerProps & { accounts: boolea
       return null
     })
 
-  const add = (event: FormEvent) => {
-    event.preventDefault()
-    void run(async () => {
-      const result = await api.createUser({ name: name.trim() })
-      setName('')
-      return result
-    })
-  }
-
   return (
     <>
       {error !== null && (
@@ -293,25 +468,15 @@ function PeopleManager({ policies, accounts }: ManagerProps & { accounts: boolea
         {resetting?.name} is signed out everywhere and their password stops working. You get a one-time link to send
         them, to choose a new one.
       </ConfirmDialog>
-      {accounts && (
-        <form className={styles.form} onSubmit={add}>
-          <Field
-            label={{ children: <InfoLabel info={vocabulary.handleHelp}>{vocabulary.handle}</InfoLabel> }}
-            required
-            className={styles.grow}
-          >
-            <Input
-              value={name}
-              maxLength={meta.limits.name_length}
-              disabled={busy}
-              onChange={(_, data) => setName(data.value)}
-            />
-          </Field>
-          <Button type="submit" appearance="primary" icon={<AddRegular />} disabled={busy || name.trim() === ''}>
-            Add {vocabulary.person.one}
-          </Button>
-        </form>
-      )}
+      {accounts && <Invites policies={policies} events={eventList} />}
+      <RenameDialog
+        person={renaming}
+        onClose={() => setRenaming(null)}
+        onRenamed={() => {
+          people.refresh()
+          if (renaming?.id === me.id) refresh()
+        }}
+      />
       <div className={styles.people}>
         {(people.data?.users ?? []).map((person) => (
           <div key={person.id} className={styles.person}>
@@ -338,6 +503,16 @@ function PeopleManager({ policies, accounts }: ManagerProps & { accounts: boolea
                 </Tag>
               ))}
             </TagGroup>
+            {accounts && (!person.is_root || me.is_root) && (
+              <Tooltip content="Change handle" relationship="label">
+                <Button
+                  appearance="subtle"
+                  icon={<EditRegular />}
+                  disabled={busy}
+                  onClick={() => setRenaming(person)}
+                />
+              </Tooltip>
+            )}
             {!person.is_root && (
               <span className={styles.personActions}>
                 {!accounts && can('people.manage') && (

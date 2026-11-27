@@ -353,3 +353,109 @@ export function SetupScreen({ code, onSignedIn }: SetupScreenProps) {
     </AuthCard>
   )
 }
+
+export interface JoinScreenProps {
+  code: string
+  onSignedIn: () => void
+}
+
+// Where an invite lands: the person picks the handle they'll be known by and a password.
+export function JoinScreen({ code, onSignedIn }: JoinScreenProps) {
+  const styles = useStyles()
+  const [invitedBy, setInvitedBy] = useState<string | null | undefined>(undefined)
+  const [invalid, setInvalid] = useState<string | null>(null)
+  const [handle, setHandle] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [remember, setRemember] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    api
+      .checkInvite(code)
+      .then((invite) => setInvitedBy(invite.invited_by))
+      .catch((reason: unknown) => setInvalid(errorMessage(reason)))
+  }, [code])
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      await api.join(code, handle.trim(), password, remember)
+      onSignedIn()
+    } catch (reason) {
+      setError(errorMessage(reason))
+      setBusy(false)
+    }
+  }
+
+  if (invalid !== null) {
+    return (
+      <AuthCard onSubmit={(event) => event.preventDefault()}>
+        <Title3>This invite doesn't work</Title3>
+        <Body1>{invalid}. Ask whoever sent it for a new one.</Body1>
+        <Button appearance="primary" onClick={() => (window.location.hash = '#/')}>
+          Go to sign in
+        </Button>
+      </AuthCard>
+    )
+  }
+
+  if (invitedBy === undefined) {
+    return (
+      <AuthCard onSubmit={(event) => event.preventDefault()}>
+        <Spinner label="Checking the invite..." />
+      </AuthCard>
+    )
+  }
+
+  return (
+    <AuthCard onSubmit={submit}>
+      <Title3>Join Pakadle Management</Title3>
+      <Body1>
+        {invitedBy ? `${invitedBy} invited you. ` : ''}Pick the handle you'll be known by and sign in with, and a
+        password.
+      </Body1>
+      {error !== null && (
+        <MessageBar intent="error">
+          <MessageBarBody>{error}</MessageBarBody>
+        </MessageBar>
+      )}
+      <Field label={vocabulary.handle} hint="Unique, in any letter case. Organizers add you to events by it.">
+        <Input
+          value={handle}
+          disabled={busy}
+          autoComplete="username"
+          autoFocus
+          input={{ className: styles.input }}
+          onChange={(_, data) => setHandle(data.value)}
+        />
+      </Field>
+      <NewPasswordFields
+        password={password}
+        confirm={confirm}
+        disabled={busy}
+        onPassword={setPassword}
+        onConfirm={setConfirm}
+      />
+      <Checkbox
+        className={styles.remember}
+        label="Remember me"
+        checked={remember}
+        disabled={busy}
+        onChange={(_, data) => setRemember(data.checked === true)}
+      />
+      <Button
+        type="submit"
+        appearance="primary"
+        size="large"
+        disabled={busy || handle.trim() === '' || newPasswordProblem(password, confirm) !== null}
+        icon={busy ? <Spinner size="tiny" /> : undefined}
+      >
+        Create account
+      </Button>
+    </AuthCard>
+  )
+}
