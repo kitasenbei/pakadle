@@ -1,0 +1,3 @@
+# Pakadle Management (management/) ships as its own app to management.pakadle.fun.
+# Keep it out of `git archive`, so it never lands in this image or under pakadle.fun.
+management export-ignore
