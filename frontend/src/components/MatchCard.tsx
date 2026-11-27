@@ -509,7 +509,8 @@ export function MatchCard({ match, showRound, onEdit, onPatch, onShare }: MatchC
             </MenuPopover>
           </Menu>
         )}
-        {!match.is_bye && (
+        {/* Sharing is scheduling: only for those who run the match, not players or viewers. */}
+        {canScore && !match.is_bye && (
           <Button
             appearance="subtle"
             size="small"
