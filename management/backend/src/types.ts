@@ -72,6 +72,8 @@ export interface Event {
   name: string
   description: string | null
   color: EventColor | null
+  // Show Discord avatars of players who registered with Discord.
+  discord_avatars: boolean
   has_background: boolean
   background_updated_at: string | null
   created_at: string
@@ -91,6 +93,10 @@ export interface Participant {
   is_registered: boolean
   stays_playing: boolean
   is_placed: boolean
+  // Registered themselves with Discord. avatar_url is their Discord picture, loaded from Discord's
+  // servers, and null when the event hides avatars.
+  from_discord: boolean
+  avatar_url: string | null
   created_at: string
 }
 

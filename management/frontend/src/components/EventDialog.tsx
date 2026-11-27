@@ -7,10 +7,12 @@ import {
   DialogSurface,
   DialogTitle,
   Field,
+  InfoLabel,
   Input,
   MessageBar,
   MessageBarBody,
   Spinner,
+  Switch,
   Textarea,
   Tooltip,
   makeStyles,
@@ -130,6 +132,8 @@ function EventForm({ target, saving, onSavingChange, onSubmit, onClose }: EventF
   const [name, setName] = useState(existing?.name ?? '')
   const [description, setDescription] = useState(existing?.description ?? '')
   const [color, setColor] = useState<string | null>(existing?.color ?? null)
+  const [avatars, setAvatars] = useState(existing?.discord_avatars ?? true)
+  const { discord_registration: discordRegistration } = useSession().meta
   const [error, setError] = useState<string | null>(null)
 
   const submit = async (event: FormEvent) => {
@@ -141,6 +145,7 @@ function EventForm({ target, saving, onSavingChange, onSubmit, onClose }: EventF
         name: name.trim(),
         description: description.trim() === '' ? null : description.trim(),
         color,
+        discord_avatars: avatars,
       })
       onSavingChange(false)
       onClose()
@@ -182,6 +187,14 @@ function EventForm({ target, saving, onSavingChange, onSubmit, onClose }: EventF
             <Field label="Color">
               <ColorPicker value={color} disabled={saving} onChange={setColor} />
             </Field>
+            {discordRegistration && (
+              <Switch
+                checked={avatars}
+                disabled={saving}
+                label={<InfoLabel info={vocabulary.avatarsHelp}>Show Discord avatars</InfoLabel>}
+                onChange={(_, data) => setAvatars(data.checked)}
+              />
+            )}
           </div>
         </DialogContent>
         <DialogActions>
