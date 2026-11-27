@@ -67,7 +67,7 @@ sudo systemctl restart pakadle-management
 
 The database is the single file `/srv/pakadle-management/data/pakadle-management.db`.
 
-A timer backs it up every night at 04:00 UTC (`deploy/backup.sh`, installed as `pakadle-management-backup.timer`):
+A timer backs it up every day at 19:00 UTC (4:00 AM in Japan) (`deploy/backup.sh`, installed as `pakadle-management-backup.timer`):
 SQLite writes a consistent snapshot through the running container, the copy is checked, and it is kept compressed in
 `/srv/pakadle-management/backups/nightly-*.db.gz` for 14 days. Install it once, as root on the server:
 
