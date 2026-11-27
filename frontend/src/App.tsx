@@ -383,6 +383,7 @@ function Workspace({ eventId, onBack, onSignOut }: WorkspaceProps) {
             ) : (
               <StagePage
                 eventId={eventId}
+                eventName={event.data.name}
                 stages={stages}
                 stage={stage}
                 tabSlot={tabSlot}

@@ -17,7 +17,14 @@ import {
   mergeClasses,
   tokens,
 } from '@fluentui/react-components'
-import { CheckmarkCircleRegular, CircleRegular, EditRegular, FlagRegular, TrophyRegular } from '@fluentui/react-icons'
+import {
+  CheckmarkCircleRegular,
+  CircleRegular,
+  EditRegular,
+  FlagRegular,
+  ShareRegular,
+  TrophyRegular,
+} from '@fluentui/react-icons'
 import { type ReactNode, useRef, useState } from 'react'
 import { cardHeight } from '../layout'
 import { useEventCan } from '../session'
@@ -409,9 +416,10 @@ export interface MatchCardProps {
   showRound: boolean
   onEdit: (match: Match) => void
   onPatch: (match: Match, patch: MatchPatch) => void
+  onShare: (match: Match) => void
 }
 
-export function MatchCard({ match, showRound, onEdit, onPatch }: MatchCardProps) {
+export function MatchCard({ match, showRound, onEdit, onPatch, onShare }: MatchCardProps) {
   const styles = useStyles()
   const canScore = useEventCan()('matches.score')
   const statusLabel = match.is_bye ? vocabulary.bye : vocabulary.statuses[match.match_status]
@@ -471,6 +479,15 @@ export function MatchCard({ match, showRound, onEdit, onPatch }: MatchCardProps)
               </MenuList>
             </MenuPopover>
           </Menu>
+        )}
+        {!match.is_bye && (
+          <Button
+            appearance="subtle"
+            size="small"
+            icon={<ShareRegular />}
+            aria-label={`Share ${vocabulary.match.one}`}
+            onClick={() => onShare(match)}
+          />
         )}
         {canScore && (
           <Button
