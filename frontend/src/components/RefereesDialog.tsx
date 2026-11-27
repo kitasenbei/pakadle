@@ -20,10 +20,12 @@ import {
 import { AddRegular, DeleteRegular } from '@fluentui/react-icons'
 import { type FormEvent, useState } from 'react'
 import { api, errorMessage } from '../api'
+import { usePagedSearch } from '../hooks/usePagedSearch'
 import { usePolled } from '../hooks/usePolled'
 import { useSession } from '../session'
 import { settings } from '../settings'
 import { vocabulary } from '../vocabulary'
+import { ListPager, ListSearch } from './ListControls'
 
 const useStyles = makeStyles({
   content: {
@@ -56,6 +58,7 @@ function Referees({ eventId }: { eventId: number }) {
   const styles = useStyles()
   const { limits } = useSession().meta
   const referees = usePolled(() => api.getReferees(eventId), `referees-${eventId}`, settings.polling.events)
+  const refereeList = usePagedSearch(referees.data?.referees ?? [], (referee) => referee.name, 10)
   const suggestions = usePolled(
     () => api.getRefereeSuggestions(eventId),
     `referee-suggestions-${eventId}`,
@@ -141,8 +144,11 @@ function Referees({ eventId }: { eventId: number }) {
           Add {vocabulary.referee.one}
         </Button>
       </form>
+      {(referees.data?.referees.length ?? 0) > 0 && (
+        <ListSearch value={refereeList.search} placeholder="Search referees" onChange={refereeList.setSearch} />
+      )}
       <div>
-        {(referees.data?.referees ?? []).map((referee) => (
+        {refereeList.visible.map((referee) => (
           <div key={referee.id} className={styles.row}>
             <span>{referee.name}</span>
             <span>
@@ -162,6 +168,14 @@ function Referees({ eventId }: { eventId: number }) {
           </div>
         ))}
       </div>
+      <ListPager
+        first={refereeList.first}
+        shown={refereeList.visible.length}
+        total={refereeList.total}
+        page={refereeList.page}
+        pageCount={refereeList.pageCount}
+        onPage={refereeList.setPage}
+      />
     </div>
   )
 }

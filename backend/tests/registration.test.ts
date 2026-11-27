@@ -3,8 +3,9 @@ import { test } from 'node:test'
 import { createApp } from '../src/app'
 import { openDatabase } from '../src/db'
 import { saveAvailability } from '../src/store/availability'
+import { addBan } from '../src/store/bans'
 import { ensureRootUser } from '../src/store/users'
-import { TOKEN, call } from './helpers'
+import { TOKEN, call, createAccount } from './helpers'
 
 const PUBLIC = 'https://management.example'
 
@@ -330,4 +331,98 @@ test('a Discord account in no event gets no session', async () => {
   const player = await signInAsPlayer(app)
   assert.equal(player.location, `${PUBLIC}/#/discord/none`)
   assert.equal(player.session, '')
+})
+
+test('a ban keeps a player out of all of that organizer’s events, and only theirs', async () => {
+  const { app } = harness()
+  const peter = await createAccount(app, { name: 'Peter' })
+  const first = await openEvent(app)
+  const second = await openEvent(app)
+  await registerThroughDiscord(app, first.code)
+  const nelly = (await call<{ participants: Array<{ id: number }> }>(app, 'GET', `/events/${first.id}/participants`))
+    .body.participants[0]!
+
+  assert.equal((await call(app, 'POST', `/participants/${nelly.id}/ban`)).status, 200)
+  const left = await call<{ participants: unknown[] }>(app, 'GET', `/events/${first.id}/participants`)
+  assert.deepEqual(left.body.participants, [], 'they are removed from the event')
+  assert.equal(
+    (await registerThroughDiscord(app, first.code)).location,
+    `${PUBLIC}/#/register/${first.code}/unavailable`,
+  )
+  assert.equal(
+    (await registerThroughDiscord(app, second.code)).location,
+    `${PUBLIC}/#/register/${second.code}/unavailable`,
+    'the ban covers every event of the same organizer',
+  )
+
+  const hisEvent = (await call<{ id: number }>(app, 'POST', '/events', { name: 'His' }, peter.body.token)).body.id
+  const his = await call<{ code: string }>(
+    app,
+    'PUT',
+    `/events/${hisEvent}/registration`,
+    { open: true },
+    peter.body.token,
+  )
+  assert.equal(
+    (await registerThroughDiscord(app, his.body.code)).location,
+    `${PUBLIC}/#/register/${his.body.code}/added`,
+    'other organizers are not affected',
+  )
+  assert.deepEqual(
+    (await call<{ bans: unknown[] }>(app, 'GET', '/bans', undefined, peter.body.token)).body.bans,
+    [],
+    'each organizer sees only their own bans',
+  )
+
+  const bans = await call<{ bans: Array<{ id: number; name: string }> }>(app, 'GET', '/bans')
+  assert.deepEqual(
+    bans.body.bans.map((ban) => ban.name),
+    ['Nelly'],
+  )
+  assert.equal(
+    (await call(app, 'DELETE', `/bans/${bans.body.bans[0]!.id}`, undefined, peter.body.token)).status,
+    404,
+    'nobody lifts another organizer’s ban',
+  )
+  assert.equal((await call(app, 'DELETE', `/bans/${bans.body.bans[0]!.id}`)).status, 200)
+  assert.equal((await registerThroughDiscord(app, first.code)).location, `${PUBLIC}/#/register/${first.code}/added`)
+
+  const typed = await call<{ id: number }>(app, 'POST', `/events/${first.id}/participants`, { name: 'Typed in' })
+  assert.equal((await call(app, 'POST', `/participants/${typed.body.id}/ban`)).status, 400)
+})
+
+test('the ban list comes in pages of 20 and can be searched by name', async () => {
+  const { app, db } = harness()
+  for (let index = 1; index <= 25; index++) {
+    addBan(db, { ownerId: 1, discordId: String(1000 + index), name: `troll_${index}`, bannedBy: 1 })
+  }
+  addBan(db, { ownerId: 1, discordId: '9999', name: 'Nelly', bannedBy: 1 })
+  type Page = { bans: Array<{ name: string }>; total: number }
+
+  const first = await call<Page>(app, 'GET', '/bans')
+  assert.deepEqual([first.body.bans.length, first.body.total], [20, 26])
+  const second = await call<Page>(app, 'GET', '/bans?page=1')
+  assert.equal(second.body.bans.length, 6)
+
+  const found = await call<Page>(app, 'GET', '/bans?search=nel')
+  assert.deepEqual(
+    found.body.bans.map((ban) => ban.name),
+    ['Nelly'],
+    'searching ignores letter case',
+  )
+  const exact = await call<Page>(app, 'GET', `/bans?search=${encodeURIComponent('troll_2')}`)
+  assert.deepEqual(exact.body.bans.map((ban) => ban.name).sort(), [
+    'troll_2',
+    'troll_20',
+    'troll_21',
+    'troll_22',
+    'troll_23',
+    'troll_24',
+    'troll_25',
+  ])
+  assert.equal(
+    (await call<Page>(app, 'GET', `/bans?search=${encodeURIComponent('%')}`)).body.total,
+    0,
+    '% is just a character',
+  )
 })

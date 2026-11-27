@@ -90,3 +90,9 @@ export function setActiveParticipants(db: Db, eventId: number, ids: number[]): v
     statement.run(id)
   }
 }
+
+// Only for checks on the server; it never goes out with a participant.
+export function discordIdOf(db: Db, participantId: number): string | null {
+  const row = db.prepare('SELECT discord_id FROM participants WHERE id = ?').get(participantId)
+  return typeof row?.discord_id === 'string' ? row.discord_id : null
+}

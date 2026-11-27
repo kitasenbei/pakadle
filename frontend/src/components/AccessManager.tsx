@@ -35,14 +35,19 @@ import {
 import { AddRegular, DeleteRegular, EditRegular, KeyResetRegular } from '@fluentui/react-icons'
 import { type FormEvent, useState } from 'react'
 import { type CreatedInvite, type Invite, type IssuedSetup, api, errorMessage } from '../api'
+import { usePagedSearch } from '../hooks/usePagedSearch'
 import { usePolled } from '../hooks/usePolled'
 import { useCan, useSession } from '../session'
 import { settings } from '../settings'
 import type { EventSummary, GrantInput, GrantScope, Person, Policy } from '../types'
 import { vocabulary } from '../vocabulary'
 import { ConfirmDialog } from './ConfirmDialog'
+import { ListPager, ListSearch } from './ListControls'
 import { InviteNotice, SetupNotice } from './SetupNotice'
 import { TrashPanel } from './TrashPanel'
+
+// Rows per page in the people, invite and other long lists.
+const LIST_PAGE_SIZE = 10
 
 const useStyles = makeStyles({
   content: {
@@ -330,6 +335,7 @@ function Invites({ policies, events }: { policies: Policy[]; events: EventSummar
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const scopeLabel = (scope: GrantScope) => meta.scopes.find((candidate) => candidate.id === scope)?.label ?? scope
+  const inviteList = usePagedSearch(invites.data?.invites ?? [], () => '', LIST_PAGE_SIZE)
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true)
@@ -379,7 +385,7 @@ function Invites({ policies, events }: { policies: Policy[]; events: EventSummar
           Create invite
         </Button>
       </div>
-      {(invites.data?.invites ?? []).map((invite) => (
+      {inviteList.visible.map((invite) => (
         <div key={invite.id} className={styles.person}>
           <span className={styles.inviteWhat}>
             <span>{access(invite)}</span>
@@ -398,6 +404,14 @@ function Invites({ policies, events }: { policies: Policy[]; events: EventSummar
           </Tooltip>
         </div>
       ))}
+      <ListPager
+        first={inviteList.first}
+        shown={inviteList.visible.length}
+        total={inviteList.total}
+        page={inviteList.page}
+        pageCount={inviteList.pageCount}
+        onPage={inviteList.setPage}
+      />
     </div>
   )
 }
@@ -415,6 +429,7 @@ function PeopleManager({ policies, accounts }: ManagerProps & { accounts: boolea
   const events = usePolled(api.getEvents, 'people-events', settings.polling.events)
   const eventList = events.data?.events ?? []
   const [renaming, setRenaming] = useState<Person | null>(null)
+  const peopleList = usePagedSearch(people.data?.users ?? [], (person) => person.name, LIST_PAGE_SIZE)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [issued, setIssued] = useState<IssuedSetup | null>(null)
@@ -478,8 +493,9 @@ function PeopleManager({ policies, accounts }: ManagerProps & { accounts: boolea
           if (renaming?.id === me.id) refresh()
         }}
       />
+      <ListSearch value={peopleList.search} placeholder="Search by handle" onChange={peopleList.setSearch} />
       <div className={styles.people}>
-        {(people.data?.users ?? []).map((person) => (
+        {peopleList.visible.map((person) => (
           <div key={person.id} className={styles.person}>
             <span className={styles.personName}>
               {person.name}
@@ -550,6 +566,14 @@ function PeopleManager({ policies, accounts }: ManagerProps & { accounts: boolea
           </div>
         ))}
       </div>
+      <ListPager
+        first={peopleList.first}
+        shown={peopleList.visible.length}
+        total={peopleList.total}
+        page={peopleList.page}
+        pageCount={peopleList.pageCount}
+        onPage={peopleList.setPage}
+      />
     </>
   )
 }

@@ -1,11 +1,13 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import type { Db } from '../db'
+import { type Db, transaction } from '../db'
 import { type AppEnv, parseBody, requireParticipant } from '../http'
 import { LIMITS } from '../limits'
 import { availabilityCode, getAvailability } from '../store/availability'
-import { deleteParticipant, getParticipant, updateParticipant } from '../store/participants'
+import { deleteParticipant, discordIdOf, getParticipant, updateParticipant } from '../store/participants'
 import { AppError } from '../errors'
+import { addBan } from '../store/bans'
+import { getEvent } from '../store/events'
 
 const linkSchema = z.object({ renew: z.boolean().default(false) })
 
@@ -40,6 +42,21 @@ export function participantRoutes(db: Db): Hono<AppEnv> {
   router.get('/:id/availability', (c) => {
     const participant = requireParticipant(db, c, 'participants.manage')
     return c.json(getAvailability(db, participant.id))
+  })
+
+  // Removes a Discord sign-up and stops them registering for any of this organizer's events.
+  router.post('/:id/ban', (c) => {
+    const participant = requireParticipant(db, c, 'participants.manage')
+    const discordId = discordIdOf(db, participant.id)
+    const event = getEvent(db, participant.event_id)
+    if (!discordId || !event) {
+      throw new AppError(400, 'Only players who registered with Discord can be banned')
+    }
+    transaction(db, () => {
+      addBan(db, { ownerId: event.owner_id, discordId, name: participant.name, bannedBy: c.get('user').id })
+      deleteParticipant(db, participant.id)
+    })
+    return c.json({ message: `${participant.name} is banned from this organizer's events` })
   })
 
   router.delete('/:id', (c) => {

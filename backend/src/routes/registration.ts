@@ -3,13 +3,14 @@ import type { Db } from '../db'
 import { AppError } from '../errors'
 import type { AppEnv } from '../http'
 import { LIMITS } from '../limits'
+import { isBanned } from '../store/bans'
 import { getEvent, getEventBackground } from '../store/events'
 import { addDiscordParticipant, findRegistrationByCode } from '../store/registration'
 import { type DiscordAnswer, type DiscordOptions, discordSignIn } from './discord'
 
 export type RegistrationOptions = DiscordOptions
 
-type Result = 'added' | 'already' | 'closed' | 'full' | 'cancelled' | 'failed'
+type Result = 'added' | 'already' | 'closed' | 'full' | 'cancelled' | 'failed' | 'unavailable'
 
 // Public: the page a registration link opens, and the round trip through Discord. Players get
 // no account and no session; they become a participant waiting for the organizer's approval.
@@ -43,6 +44,10 @@ export function registrationRoutes(
     const registration = findRegistrationByCode(db, code)
     if (refused || !registration) {
       return c.redirect(page(code, refused ?? 'closed'))
+    }
+    const owner = getEvent(db, registration.event_id)?.owner_id
+    if (owner !== undefined && isBanned(db, owner, answer.user.id)) {
+      return c.redirect(page(code, 'unavailable'))
     }
     const name = (answer.user.global_name || answer.user.username).trim().slice(0, LIMITS.name_length)
     const added = addDiscordParticipant(db, registration.event_id, {
