@@ -16,7 +16,9 @@ import {
   setupUserId,
   verifyPassword,
 } from '../store/auth'
-import { findRootByRecoveryKey, findUserByName, getUser } from '../store/users'
+import { insertGrant } from '../store/access'
+import { findPendingInviteByCode, markInviteUsed } from '../store/invites'
+import { findRootByRecoveryKey, findUserByName, getUser, insertUser, isHandleTaken } from '../store/users'
 
 const password = z
   .string()
@@ -29,6 +31,12 @@ const loginSchema = z.object({
   remember: z.boolean().default(false),
 })
 const setupSchema = z.object({ code: z.string().min(1), password })
+const joinSchema = z.object({
+  code: z.string().min(1),
+  handle: z.string().trim().min(1).max(LIMITS.name_length),
+  password,
+  remember: z.boolean().default(false),
+})
 const recoverSchema = z.object({ key: z.string().trim().min(1), remember: z.boolean().default(false) })
 const changeSchema = z.object({ current: z.string().optional(), password })
 
@@ -124,6 +132,44 @@ export function publicAuthRoutes(db: Db): Hono<AppEnv> {
     })
     startSession(c, db, userId, false)
     return c.json({ ok: true })
+  })
+
+  router.get('/invites/:code', (c) => {
+    const invite = findPendingInviteByCode(db, c.req.param('code'))
+    if (!invite) {
+      throw new AppError(404, 'This invite has expired or was already used')
+    }
+    return c.json({ invited_by: invite.created_by_name, expires_at: invite.expires_at })
+  })
+
+  // Using an invite: the account comes into being with the handle and password the person chose,
+  // and the access the invite carries.
+  router.post('/join', async (c) => {
+    const data = await parseBody(c, joinSchema)
+    const invite = findPendingInviteByCode(db, data.code)
+    if (!invite) {
+      throw new AppError(404, 'This invite has expired or was already used')
+    }
+    if (isHandleTaken(db, data.handle)) {
+      throw new AppError(409, `The handle ${data.handle} is taken`)
+    }
+    const user = transaction(db, () => {
+      const created = insertUser(db, { name: data.handle, invited_by: invite.created_by })
+      setPassword(db, created.id, data.password)
+      if (invite.policy_id !== null && invite.scope !== null) {
+        insertGrant(db, {
+          user_id: created.id,
+          policy_id: invite.policy_id,
+          scope: invite.scope,
+          event_id: invite.event_id,
+          granted_by: invite.created_by,
+        })
+      }
+      markInviteUsed(db, invite.id, created.id)
+      return created
+    })
+    startSession(c, db, user.id, data.remember)
+    return c.json({ user: { id: user.id, name: user.name } }, 201)
   })
 
   router.post('/recover', async (c) => {

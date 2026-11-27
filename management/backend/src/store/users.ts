@@ -39,9 +39,16 @@ export function findUserByName(db: Db, name: string): User | null {
   return row ? toUser(row) : null
 }
 
-// A handle in the trash stays taken, so restoring that account always works.
-export function isHandleTaken(db: Db, name: string): boolean {
-  return Boolean(db.prepare('SELECT 1 FROM users WHERE name = ? COLLATE NOCASE').get(name.trim()))
+// A handle in the trash stays taken, so restoring that account always works. exceptId lets
+// someone keep their own handle while changing its letter case.
+export function isHandleTaken(db: Db, name: string, exceptId: number | null = null): boolean {
+  return Boolean(
+    db.prepare('SELECT 1 FROM users WHERE name = ? COLLATE NOCASE AND id IS NOT ?').get(name.trim(), exceptId),
+  )
+}
+
+export function renameUser(db: Db, id: number, name: string): void {
+  db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name.trim(), id)
 }
 
 export interface TrashedUser {
@@ -67,12 +74,14 @@ export function isTrashedUser(db: Db, id: number): boolean {
   return Boolean(db.prepare('SELECT 1 FROM users WHERE id = ? AND deleted_at IS NOT NULL').get(id))
 }
 
-// Signs them out and voids any unused password link; their password and access wait for a restore.
+// Signs them out and voids any unused password link or invite; their password and access wait for a restore.
 export function trashUser(db: Db, id: number, deletedBy: number): void {
   db.prepare(
     `UPDATE users SET deleted_at = ${NOW}, deleted_by = ?, setup_hash = NULL, setup_expires_at = NULL WHERE id = ?`,
   ).run(deletedBy, id)
   db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id)
+  // Their unused invites stop working too; a restore does not bring them back.
+  db.prepare('DELETE FROM invites WHERE created_by = ? AND used_at IS NULL').run(id)
 }
 
 export function restoreUser(db: Db, id: number): void {

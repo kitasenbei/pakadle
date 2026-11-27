@@ -15,6 +15,7 @@ import { LIMITS } from '../limits'
 import { canActOn, deleteGrant, findGrant, getGrant, grantablePolicies, insertGrant, listGrants } from '../store/access'
 import { issueSetup } from '../store/auth'
 import { getEvent } from '../store/events'
+import { type InviteAccess, createInvite, deleteInvite, getPendingInvite, listPendingInvites } from '../store/invites'
 import {
   countEventsOwnedBy,
   deleteUser,
@@ -24,6 +25,7 @@ import {
   isTrashedUser,
   listTrashedUsers,
   listUsers,
+  renameUser,
   restoreUser,
   trashUser,
 } from '../store/users'
@@ -35,10 +37,17 @@ const grantSchema = z.object({
   event_id: z.number().int().positive().nullable().optional(),
 })
 
+const handle = z.string().trim().min(1).max(LIMITS.name_length)
+
 const userCreateSchema = z.object({
-  name: z.string().trim().min(1).max(LIMITS.name_length),
+  name: handle,
   grant: grantSchema.optional(),
 })
+
+const renameSchema = z.object({ name: handle })
+
+// Without grant the new account organizes its own events; grant null means it starts with no access.
+const inviteSchema = z.object({ grant: grantSchema.nullable().optional() })
 
 function setupJson(setup: { code: string; expiresAt: string }) {
   return { code: setup.code, expires_at: setup.expiresAt }
@@ -64,6 +73,24 @@ export function userRoutes(db: Db): Hono<AppEnv> {
       throw new AppError(400, 'Policy not found')
     }
     return policy
+  }
+
+  // The access an invite or a new account starts with, checked against what the actor may hand out.
+  const startingAccess = (actor: User, input: z.infer<typeof grantSchema> | null | undefined): InviteAccess | null => {
+    if (input === null) {
+      return null
+    }
+    const fallback = grantablePolicies(db, actor).find((policy) => policy.name === 'Organizer')
+    const chosen = input ?? (fallback ? { policy_id: fallback.id, scope: 'own' as const } : null)
+    if (!chosen) {
+      return null
+    }
+    const policy = requireGrantablePolicy(actor, chosen.policy_id)
+    const eventId = chosen.scope === 'event' ? (chosen.event_id ?? null) : null
+    if (chosen.scope === 'event' && (eventId === null || !getEvent(db, eventId))) {
+      throw new AppError(400, 'Choose the event this access applies to')
+    }
+    return { policy_id: policy.id, scope: chosen.scope, event_id: eventId }
   }
 
   const addGrant = (actor: User, user: User, input: z.infer<typeof grantSchema>): Grant => {
@@ -94,7 +121,44 @@ export function userRoutes(db: Db): Hono<AppEnv> {
     return c.json({ users, total: users.length })
   })
 
-  router.post('/', requireEveryGlobal(db, 'people.manage', 'tokens.issue'), async (c) => {
+  const createsAccounts = requireEveryGlobal(db, 'people.manage', 'tokens.issue')
+
+  // Invites: one-time links that become an account when used, with a handle the person picks.
+  router.post('/invites', createsAccounts, async (c) => {
+    const data = await parseBody(c, inviteSchema)
+    const actor = c.get('user')
+    const invite = createInvite(db, actor.id, startingAccess(actor, data.grant))
+    return c.json({ invite: { id: invite.id, code: invite.code, expires_at: invite.expiresAt } }, 201)
+  })
+
+  // The owner sees every pending invite; anyone else sees their own.
+  router.get('/invites', createsAccounts, (c) => {
+    const actor = c.get('user')
+    return c.json({ invites: listPendingInvites(db, actor.is_root ? null : actor.id) })
+  })
+
+  router.delete('/invites/:id', createsAccounts, (c) => {
+    const actor = c.get('user')
+    const invite = getPendingInvite(db, parseId(c, 'Invite not found'))
+    if (!invite || (!actor.is_root && invite.created_by !== actor.id)) {
+      throw new AppError(404, 'Invite not found')
+    }
+    deleteInvite(db, invite.id)
+    return c.json({ message: 'Invite revoked' })
+  })
+
+  // Fixing a handle. The main account may rename itself; nobody else may rename it.
+  router.put('/:id', managesPeople, async (c) => {
+    const user = requireTarget(c)
+    const data = await parseBody(c, renameSchema)
+    if (isHandleTaken(db, data.name, user.id)) {
+      throw new AppError(409, `The handle ${data.name} is taken`)
+    }
+    renameUser(db, user.id, data.name)
+    return c.json({ user: { id: user.id, name: data.name } })
+  })
+
+  router.post('/', createsAccounts, async (c) => {
     const actor = c.get('user')
     const data = await parseBody(c, userCreateSchema)
     if (isHandleTaken(db, data.name)) {

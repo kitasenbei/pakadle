@@ -5,6 +5,7 @@ import type {
   GenerateRequest,
   Grant,
   GrantInput,
+  GrantScope,
   Match,
   MatchCreate,
   MatchPatch,
@@ -94,6 +95,23 @@ export function setupUrl(code: string): string {
   return `${window.location.origin}/#/setup/${code}`
 }
 
+export function inviteUrl(code: string): string {
+  return `${window.location.origin}/#/join/${code}`
+}
+
+export interface Invite {
+  id: number
+  created_by_name: string | null
+  policy_name: string | null
+  scope: GrantScope | null
+  event_name: string | null
+  expires_at: string
+}
+
+export interface CreatedInvite {
+  invite: { id: number; code: string; expires_at: string }
+}
+
 export const api = {
   me: () => request<User & { permissions: string[]; is_owner: boolean; has_password: boolean }>('/auth/me'),
   getMeta: () => request<Meta>('/meta'),
@@ -117,6 +135,14 @@ export const api = {
   deletePolicy: (id: number) => request<unknown>(`/policies/${id}`, remove),
   resetPassword: (id: number) => request<IssuedSetup>(`/users/${id}/setup`, { method: 'POST' }),
   deleteUser: (id: number) => request<unknown>(`/users/${id}`, remove),
+  renameUser: (id: number, name: string) => request<unknown>(`/users/${id}`, json('PUT', { name })),
+  createInvite: (grant: GrantInput | null) => request<CreatedInvite>('/users/invites', json('POST', { grant })),
+  getInvites: () => request<{ invites: Invite[] }>('/users/invites'),
+  revokeInvite: (id: number) => request<unknown>(`/users/invites/${id}`, remove),
+  checkInvite: (code: string) =>
+    request<{ invited_by: string | null; expires_at: string }>(`/auth/invites/${encodeURIComponent(code)}`),
+  join: (code: string, handle: string, password: string, remember: boolean) =>
+    request<unknown>('/auth/join', json('POST', { code, handle, password, remember })),
 
   // The trash: the main account's alone.
   getTrashedEvents: () => request<{ events: TrashedEvent[] }>('/events/trash'),

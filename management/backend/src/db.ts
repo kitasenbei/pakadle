@@ -193,12 +193,32 @@ function trashAndModeration(db: Db): void {
   }
 }
 
+// An invite is a one-time link that becomes an account when used: the person picks their own
+// handle and password. It can carry the access the account starts with.
+function invites(db: Db): void {
+  db.exec(`
+    CREATE TABLE invites (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      code_hash TEXT NOT NULL UNIQUE,
+      created_by INTEGER REFERENCES users (id) ON DELETE SET NULL,
+      policy_id INTEGER REFERENCES policies (id) ON DELETE CASCADE,
+      scope TEXT,
+      event_id INTEGER REFERENCES events (id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL DEFAULT (${NOW}),
+      expires_at TEXT NOT NULL,
+      used_by INTEGER REFERENCES users (id) ON DELETE SET NULL,
+      used_at TEXT
+    );
+  `)
+}
+
 const MIGRATIONS: Array<(db: Db) => void> = [
   baseline,
   addEventColor,
   uniqueUserNames,
   passwordsAndSessions,
   trashAndModeration,
+  invites,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length
