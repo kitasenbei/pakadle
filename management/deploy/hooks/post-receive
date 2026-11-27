@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+DEPLOY_DIR=/srv/pakadle-management/deploy
+CURRENT="$DEPLOY_DIR/current.env"
+PREVIOUS="$DEPLOY_DIR/previous.env"
+REGISTRY=127.0.0.1:5000
+IMAGE=pakadle-management
+UNIT=pakadle-management
+HEALTH_URL=http://127.0.0.1:3001/healthz
+HEALTH_TIMEOUT=60
+
+say()  { printf '==> %-9s %s\n' "$1" "$2"; }
+fail() { printf '!!! %-9s %s\n' "$1" "$2" >&2; }
+
+wait_healthy() {
+    local want="$1" deadline=$((SECONDS + HEALTH_TIMEOUT)) body
+    while [ $SECONDS -lt $deadline ]; do
+        body="$(curl -sf --max-time 3 "$HEALTH_URL" 2>/dev/null)" || { sleep 1; continue; }
+        case "$body" in
+            *'"ok":true'*'"build":"'"$want"'"'*) return 0 ;;
+        esac
+        sleep 1
+    done
+    return 1
+}
+
+while read -r _oldrev newrev refname; do
+    [ "$refname" = "refs/heads/main" ] || { say "skip" "$refname is not main"; continue; }
+
+    SHA="$(git rev-parse --short "$newrev")"
+    REF="$REGISTRY/$IMAGE:$SHA"
+    say "commit" "$SHA"
+
+    if ! curl -sf "http://$REGISTRY/v2/$IMAGE/manifests/$SHA" \
+            -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
+            -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' >/dev/null 2>&1; then
+        fail "image" "$REF is not in the registry. Did deploy/ship.sh finish pushing?"
+        exit 1
+    fi
+    say "image" "$REF found"
+
+    HAD_PREVIOUS=0
+    if grep -q '^IMAGE=.' "$CURRENT" 2>/dev/null; then
+        cp "$CURRENT" "$PREVIOUS"
+        HAD_PREVIOUS=1
+    fi
+    printf 'IMAGE=%s\nBUILD=%s\n' "$REF" "$SHA" > "$CURRENT"
+
+    say "swap" "restarting $UNIT"
+    if ! sudo -n systemctl restart "$UNIT"; then
+        fail "swap" "systemctl restart failed"
+        exit 1
+    fi
+
+    if wait_healthy "$SHA"; then
+        say "deployed" "$SHA is live"
+        continue
+    fi
+
+    fail "health" "no healthy response for $SHA within ${HEALTH_TIMEOUT}s"
+    if [ "$HAD_PREVIOUS" = 0 ]; then
+        fail "rollback" "no previous build recorded, leaving the service as it is"
+        exit 1
+    fi
+
+    PREV_SHA="$(grep '^BUILD=' "$PREVIOUS" | cut -d= -f2)"
+    fail "rollback" "returning to $PREV_SHA"
+    cp "$PREVIOUS" "$CURRENT"
+    sudo -n systemctl restart "$UNIT"
+
+    if wait_healthy "$PREV_SHA"; then
+        fail "rollback" "$PREV_SHA is live again. $SHA was not deployed."
+    else
+        fail "rollback" "$PREV_SHA did not come back healthy either. The service needs a look."
+    fi
+    exit 1
+done

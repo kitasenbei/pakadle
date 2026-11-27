@@ -1,0 +1,200 @@
+import { DatabaseSync } from 'node:sqlite'
+import { DEFAULT_POLICIES } from './defaultPolicies'
+
+export type Db = DatabaseSync
+export type SqlValue = string | number | null
+export type Row = Record<string, unknown>
+
+export const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
+
+const BASELINE = `
+CREATE TABLE users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  is_root INTEGER NOT NULL DEFAULT 0,
+  invited_by INTEGER REFERENCES users (id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (${NOW})
+);
+
+CREATE TABLE policies (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE,
+  system_key TEXT,
+  created_at TEXT NOT NULL DEFAULT (${NOW})
+);
+
+CREATE TABLE policy_permissions (
+  policy_id INTEGER NOT NULL REFERENCES policies (id) ON DELETE CASCADE,
+  permission TEXT NOT NULL,
+  PRIMARY KEY (policy_id, permission)
+);
+
+CREATE TABLE events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_id INTEGER NOT NULL REFERENCES users (id) ON DELETE RESTRICT,
+  name TEXT NOT NULL,
+  description TEXT,
+  background BLOB,
+  background_type TEXT,
+  background_updated_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (${NOW})
+);
+CREATE INDEX ix_events_owner_id ON events (owner_id);
+
+CREATE TABLE grants (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  policy_id INTEGER NOT NULL REFERENCES policies (id) ON DELETE RESTRICT,
+  scope TEXT NOT NULL,
+  event_id INTEGER REFERENCES events (id) ON DELETE CASCADE,
+  granted_by INTEGER REFERENCES users (id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (${NOW})
+);
+CREATE INDEX ix_grants_user_id ON grants (user_id);
+
+CREATE TABLE participants (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_id INTEGER NOT NULL REFERENCES events (id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  is_registered INTEGER NOT NULL DEFAULT 1,
+  stays_playing INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (${NOW})
+);
+CREATE INDEX ix_participants_event_id ON participants (event_id);
+
+CREATE TABLE stages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_id INTEGER NOT NULL REFERENCES events (id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  format TEXT,
+  is_completed INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (${NOW}),
+  UNIQUE (event_id, position)
+);
+
+CREATE TABLE matches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  stage_id INTEGER NOT NULL REFERENCES stages (id) ON DELETE CASCADE,
+  round_name TEXT,
+  match_status TEXT NOT NULL DEFAULT 'scheduled',
+  is_completed INTEGER NOT NULL DEFAULT 0,
+  is_bye INTEGER NOT NULL DEFAULT 0,
+  scheduled_time TEXT,
+  match_link TEXT,
+  referee_name TEXT,
+  forfeit_reason TEXT,
+  rematch_of_match_id INTEGER REFERENCES matches (id) ON DELETE CASCADE,
+  rematch_if_winner_of_match_id INTEGER REFERENCES matches (id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (${NOW}),
+  updated_at TEXT NOT NULL DEFAULT (${NOW})
+);
+CREATE INDEX ix_matches_stage_id ON matches (stage_id);
+CREATE INDEX ix_matches_rematch_of ON matches (rematch_of_match_id);
+
+CREATE TABLE match_slots (
+  match_id INTEGER NOT NULL REFERENCES matches (id) ON DELETE CASCADE,
+  slot INTEGER NOT NULL,
+  participant_id INTEGER REFERENCES participants (id) ON DELETE SET NULL,
+  score REAL,
+  placing INTEGER,
+  forfeited INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (match_id, slot)
+);
+CREATE INDEX ix_match_slots_participant_id ON match_slots (participant_id);
+
+CREATE TABLE advancements (
+  source_match_id INTEGER NOT NULL REFERENCES matches (id) ON DELETE CASCADE,
+  placing INTEGER NOT NULL,
+  target_match_id INTEGER NOT NULL REFERENCES matches (id) ON DELETE CASCADE,
+  PRIMARY KEY (source_match_id, placing)
+);
+CREATE INDEX ix_advancements_target ON advancements (target_match_id);
+`
+
+function baseline(db: Db): void {
+  db.exec(BASELINE)
+  const insertPolicy = db.prepare('INSERT INTO policies (name, system_key) VALUES (?, ?)')
+  const insertPermission = db.prepare('INSERT INTO policy_permissions (policy_id, permission) VALUES (?, ?)')
+  for (const policy of DEFAULT_POLICIES) {
+    const id = Number(insertPolicy.run(policy.name, policy.system_key).lastInsertRowid)
+    for (const permission of policy.permissions) {
+      insertPermission.run(id, permission)
+    }
+  }
+}
+
+function addEventColor(db: Db): void {
+  db.exec('ALTER TABLE events ADD COLUMN color TEXT')
+}
+
+const MIGRATIONS: Array<(db: Db) => void> = [baseline, addEventColor]
+
+export const SCHEMA_VERSION = MIGRATIONS.length
+
+const openTransactions = new WeakSet<Db>()
+
+export function transaction<T>(db: Db, fn: () => T): T {
+  if (openTransactions.has(db)) {
+    return fn()
+  }
+  openTransactions.add(db)
+  db.exec('BEGIN')
+  try {
+    const result = fn()
+    db.exec('COMMIT')
+    return result
+  } catch (error) {
+    db.exec('ROLLBACK')
+    throw error
+  } finally {
+    openTransactions.delete(db)
+  }
+}
+
+export function schemaVersion(db: Db): number {
+  return Number(db.prepare('PRAGMA user_version').get()?.user_version ?? 0)
+}
+
+export function openDatabase(path: string): Db {
+  const db = new DatabaseSync(path)
+  db.exec('PRAGMA foreign_keys = ON')
+  const current = schemaVersion(db)
+  if (current > MIGRATIONS.length) {
+    throw new Error(`Database schema version ${current} is newer than this application supports`)
+  }
+  MIGRATIONS.slice(current).forEach((migrate, offset) => {
+    transaction(db, () => {
+      migrate(db)
+      db.exec(`PRAGMA user_version = ${current + offset + 1}`)
+    })
+  })
+  return db
+}
+
+export function toSql(value: string | number | boolean | null): SqlValue {
+  return typeof value === 'boolean' ? (value ? 1 : 0) : value
+}
+
+export function updateRow(
+  db: Db,
+  table: 'events' | 'participants' | 'matches',
+  id: number,
+  fields: Record<string, string | number | boolean | null | undefined>,
+): void {
+  const entries = Object.entries(fields).filter(
+    (entry): entry is [string, string | number | boolean | null] => entry[1] !== undefined,
+  )
+  if (entries.length === 0) {
+    return
+  }
+  const assignments = entries.map(([column]) => `${column} = ?`)
+  if (table === 'matches') {
+    assignments.push(`updated_at = ${NOW}`)
+  }
+  db.prepare(`UPDATE ${table} SET ${assignments.join(', ')} WHERE id = ?`).run(
+    ...entries.map(([, value]) => toSql(value)),
+    id,
+  )
+}

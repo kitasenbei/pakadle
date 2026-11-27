@@ -1,0 +1,10 @@
+export const LIMITS = {
+  name_length: 100,
+  description_length: 500,
+  round_name_length: 50,
+  link_length: 255,
+  background_bytes: 5 * 1024 * 1024,
+  background_types: ['image/png', 'image/jpeg', 'image/webp'],
+  participants_per_generation: 256,
+  slots_per_match: 16,
+} as const
