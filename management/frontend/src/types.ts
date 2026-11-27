@@ -60,6 +60,8 @@ export interface EventDetails {
 }
 
 export interface EventSummary extends EventDetails {
+  // Only for a player signed in with Discord: whether the organizer accepted them.
+  my_status?: 'accepted' | 'pending'
   owner_name: string
   participant_count: number
   total_matches: number
