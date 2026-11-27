@@ -441,6 +441,12 @@ function PeopleManager({ policies, accounts }: ManagerProps & { accounts: boolea
   const events = usePolled(api.getEvents, 'people-events', settings.polling.events)
   const eventList = events.data?.events ?? []
   const [renaming, setRenaming] = useState<Person | null>(null)
+  // Removing access always asks first: one tap on a chip should never take someone's role away.
+  const [revoking, setRevoking] = useState<{ person: Person; grantId: number; label: string } | null>(null)
+  const grantLabel = (entry: Person['grants'][number]) =>
+    [entry.policy_name, entry.scope === 'event' ? entry.event_name : scopeLabel(entry.scope)]
+      .filter(Boolean)
+      .join(' · ')
   const peopleList = usePagedSearch(people.data?.users ?? [], (person) => person.name, LIST_PAGE_SIZE)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -497,6 +503,23 @@ function PeopleManager({ policies, accounts }: ManagerProps & { accounts: boolea
         You'll get a one-time link to send them so they can choose a new one.
       </ConfirmDialog>
       {accounts && <Invites policies={policies} events={eventList} />}
+      <ConfirmDialog
+        open={revoking !== null}
+        title="Remove this access?"
+        confirmLabel="Remove access"
+        busy={busy}
+        onConfirm={() => {
+          const target = revoking
+          setRevoking(null)
+          if (target) void quietly(() => api.removeGrant(target.person.id, target.grantId))
+        }}
+        onClose={() => setRevoking(null)}
+      >
+        <span>
+          <strong>{revoking?.person.name}</strong> will lose <strong>{revoking?.label}</strong> right away. Their
+          account and events stay as they are, and you can give the access back later.
+        </span>
+      </ConfirmDialog>
       <RenameDialog
         person={renaming}
         onClose={() => setRenaming(null)}
@@ -516,7 +539,10 @@ function PeopleManager({ policies, accounts }: ManagerProps & { accounts: boolea
             <TagGroup
               className={styles.personAccess}
               aria-label={`Access of ${person.name}`}
-              onDismiss={(_, data) => void quietly(() => api.removeGrant(person.id, Number(data.value)))}
+              onDismiss={(_, data) => {
+                const entry = person.grants.find((grant) => String(grant.id) === data.value)
+                if (entry) setRevoking({ person, grantId: entry.id, label: grantLabel(entry) })
+              }}
             >
               {person.grants.map((entry) => (
                 <Tag
@@ -526,9 +552,7 @@ function PeopleManager({ policies, accounts }: ManagerProps & { accounts: boolea
                   appearance={person.is_root ? 'brand' : 'filled'}
                   dismissible={!accounts && can('people.manage') && !person.is_root}
                 >
-                  {[entry.policy_name, entry.scope === 'event' ? entry.event_name : scopeLabel(entry.scope)]
-                    .filter(Boolean)
-                    .join(' · ')}
+                  {grantLabel(entry)}
                 </Tag>
               ))}
             </TagGroup>
