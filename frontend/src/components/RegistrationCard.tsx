@@ -7,6 +7,7 @@ import {
   Switch,
   Tooltip,
   makeStyles,
+  mergeClasses,
   tokens,
 } from '@fluentui/react-components'
 import { ArrowSyncRegular, CopyRegular } from '@fluentui/react-icons'
@@ -29,6 +30,17 @@ const useStyles = makeStyles({
     borderRadius: tokens.borderRadiusMedium,
     boxShadow: tokens.shadow4,
   },
+  // Inside another card (an empty event): no frame of its own, controls stacked.
+  embedded: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: tokens.spacingVerticalM,
+    padding: 0,
+    border: 'none',
+    boxShadow: 'none',
+    width: '100%',
+    textAlign: 'left',
+  },
   link: {
     flexGrow: 1,
     minWidth: '240px',
@@ -49,7 +61,7 @@ const OPEN_HELP =
   "Players sign up through this link with their Discord account and show up in your participant list waiting for approval. Switch on Registered for anyone you want to confirm. They don't get a Pakadle Management account."
 
 // Discord sign-ups for one event: open or close them, share the link, cap the number of players.
-export function RegistrationCard({ eventId }: { eventId: number }) {
+export function RegistrationCard({ eventId, embedded = false }: { eventId: number; embedded?: boolean }) {
   const styles = useStyles()
   const notify = useNotify()
   const registration = usePolled(
@@ -89,7 +101,7 @@ export function RegistrationCard({ eventId }: { eventId: number }) {
   const url = current.code ? registrationUrl(current.code) : null
 
   return (
-    <div className={styles.card}>
+    <div className={mergeClasses(styles.card, embedded && styles.embedded)}>
       <Switch
         checked={current.open}
         disabled={busy}

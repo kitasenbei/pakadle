@@ -2,6 +2,7 @@ import {
   Body1,
   Button,
   Card,
+  Divider,
   MessageBar,
   MessageBarBody,
   Spinner,
@@ -16,11 +17,12 @@ import { api } from '../api'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import { useNotify } from '../hooks/useNotify'
 import { type Polled, usePolled } from '../hooks/usePolled'
-import { useEventCan } from '../session'
+import { useEventCan, useSession } from '../session'
 import { settings } from '../settings'
 import type { GenerateRequest, Match, MatchCreate, MatchDraft, MatchPatch, Participant, Stage } from '../types'
 import { count, vocabulary } from '../vocabulary'
 import { MatchEditDialog } from './MatchEditDialog'
+import { RegistrationCard } from './RegistrationCard'
 import { ShareMatchDialog } from './ShareMatchDialog'
 import { DeleteStagesButton, GenerateButton } from './StageActions'
 import { StageTree } from './StageTree'
@@ -45,6 +47,9 @@ const useStyles = makeStyles({
   },
   emptyNote: {
     color: tokens.colorNeutralForeground3,
+  },
+  emptyDivider: {
+    width: '100%',
   },
   emptyActions: {
     display: 'flex',
@@ -108,6 +113,7 @@ export function StagePage({
 }: StagePageProps) {
   const styles = useStyles()
   const isNarrow = useMediaQuery(`(max-width: ${settings.narrowBreakpoint}px)`)
+  const { discord_registration: discordRegistration } = useSession().meta
   const notify = useNotify()
   const can = useEventCan()
   const managesStages = can('stages.manage')
@@ -214,6 +220,12 @@ export function StagePage({
             </Button>
           )}
         </div>
+        {discordRegistration && can('participants.manage') && (
+          <>
+            <Divider className={styles.emptyDivider} />
+            <RegistrationCard eventId={eventId} embedded />
+          </>
+        )}
       </Card>
     )
   }
