@@ -6,6 +6,7 @@ import {
   Badge,
   Caption1Strong,
   makeStyles,
+  mergeClasses,
   tokens,
 } from '@fluentui/react-components'
 import { useMemo } from 'react'
@@ -68,10 +69,18 @@ const useStyles = makeStyles({
     position: 'absolute',
     width: `${CARD_WIDTH}px`,
   },
+  narrowSheet: {
+    padding: tokens.spacingHorizontalS,
+  },
+  // A white chip, like the round names on wide screens, so it reads over the event's image.
   roundHeader: {
     display: 'flex',
     alignItems: 'center',
     gap: tokens.spacingHorizontalS,
+    padding: `${tokens.spacingVerticalXXS} ${tokens.spacingHorizontalS}`,
+    borderRadius: tokens.borderRadiusMedium,
+    backgroundColor: tokens.colorNeutralBackground1,
+    boxShadow: tokens.shadow2,
   },
   roundMatches: {
     display: 'flex',
@@ -126,27 +135,29 @@ function NarrowTree({ matches, ...cardProps }: StageTreeProps) {
   const rounds = useMemo(() => groupByRound(matches), [matches])
 
   return (
-    <Accordion multiple collapsible defaultOpenItems={rounds.map((round) => round.name)}>
-      {rounds.map((round) => (
-        <AccordionItem key={round.name} value={round.name}>
-          <AccordionHeader>
-            <span className={styles.roundHeader}>
-              {round.name}
-              <Badge appearance="tint" color="informative" size="small">
-                {count(round.matches.length, vocabulary.match)}
-              </Badge>
-            </span>
-          </AccordionHeader>
-          <AccordionPanel>
-            <div className={styles.roundMatches}>
-              {round.matches.map((match) => (
-                <MatchCard key={match.id} match={match} showRound={false} {...cardProps} />
-              ))}
-            </div>
-          </AccordionPanel>
-        </AccordionItem>
-      ))}
-    </Accordion>
+    <div className={mergeClasses(styles.scroller, styles.narrowSheet)}>
+      <Accordion multiple collapsible defaultOpenItems={rounds.map((round) => round.name)}>
+        {rounds.map((round) => (
+          <AccordionItem key={round.name} value={round.name}>
+            <AccordionHeader>
+              <span className={styles.roundHeader}>
+                {round.name}
+                <Badge appearance="tint" color="informative" size="small">
+                  {count(round.matches.length, vocabulary.match)}
+                </Badge>
+              </span>
+            </AccordionHeader>
+            <AccordionPanel>
+              <div className={styles.roundMatches}>
+                {round.matches.map((match) => (
+                  <MatchCard key={match.id} match={match} showRound={false} {...cardProps} />
+                ))}
+              </div>
+            </AccordionPanel>
+          </AccordionItem>
+        ))}
+      </Accordion>
+    </div>
   )
 }
 
