@@ -182,8 +182,8 @@ export function RegisterScreen({ code, result }: RegisterScreenProps) {
           <DiscordButton href={start}>Register with Discord</DiscordButton>
           <Note icon={<ShieldLockRegular />}>
             {event.avatars
-              ? "Your Discord display name and avatar will show on this event's participant list. We keep your Discord ID only to stop duplicate registrations, and no Pakadle Management account is created."
-              : "Only your Discord display name will show on this event's participant list. We keep your Discord ID only to stop duplicate registrations, it isn't shared with anyone, and no Pakadle Management account is created."}
+              ? "Your Discord display name and avatar will show on this event's participant list. No Pakadle Management account is created."
+              : "Only your Discord display name will show on this event's participant list. No Pakadle Management account is created."}
           </Note>
         </>
       )}
