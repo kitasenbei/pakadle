@@ -65,5 +65,25 @@ sudo systemctl restart pakadle-management
 
 ### Data
 
-The database is the single file `/srv/pakadle-management/data/pakadle-management.db`. Back it up before a deploy
-that changes the schema.
+The database is the single file `/srv/pakadle-management/data/pakadle-management.db`.
+
+A timer backs it up every night at 04:00 UTC (`deploy/backup.sh`, installed as `pakadle-management-backup.timer`):
+SQLite writes a consistent snapshot through the running container, the copy is checked, and it is kept compressed in
+`/srv/pakadle-management/backups/nightly-*.db.gz` for 14 days. Install it once, as root on the server:
+
+```bash
+install -m 755 deploy/backup.sh /usr/local/bin/pakadle-management-backup
+install -m 644 deploy/pakadle-management-backup.{service,timer} /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now pakadle-management-backup.timer
+```
+
+To restore one, stop the service, put the copy in place and start it again:
+
+```bash
+systemctl stop pakadle-management
+gunzip -c /srv/pakadle-management/backups/nightly-<stamp>.db.gz > /srv/pakadle-management/data/pakadle-management.db
+chown pakadle:pakadle /srv/pakadle-management/data/pakadle-management.db
+systemctl start pakadle-management
+```
+
+Still back it up by hand before a deploy that changes the schema.
