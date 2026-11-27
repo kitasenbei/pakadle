@@ -64,12 +64,12 @@ type Result = 'added' | 'already' | 'closed' | 'full' | 'cancelled' | 'failed'
 const RESULTS: Record<Result, { title: (event: string) => string; body: string; again?: boolean; ok?: boolean }> = {
   added: {
     title: (event) => `You've been registered for ${event}`,
-    body: "The organizer will look over your registration and confirm your spot, so there's nothing else you need to do here.",
+    body: "The organizer will look over your registration and confirm your spot. There's nothing else you need to do here.",
     ok: true,
   },
   already: {
     title: (event) => `You're already registered for ${event}`,
-    body: "This Discord account is already on the list for this event, so there's no need to register again.",
+    body: 'This Discord account is already on the list for this event.',
     ok: true,
   },
   closed: {
@@ -82,7 +82,7 @@ const RESULTS: Record<Result, { title: (event: string) => string; body: string; 
   },
   cancelled: {
     title: () => 'Registration cancelled',
-    body: 'You went back before finishing on Discord, so nothing was shared with us.',
+    body: 'You went back before finishing on Discord. Nothing was shared with us.',
     again: true,
   },
   failed: {
@@ -119,7 +119,7 @@ export function RegisterScreen({ code, result }: RegisterScreenProps) {
     return (
       <AuthCard onSubmit={stop}>
         <Title2>This link isn't valid</Title2>
-        <Body1>It may have been replaced with a new one, so ask the organizer for the current link.</Body1>
+        <Body1>It may have been replaced with a new one. Ask the organizer for the current link.</Body1>
       </AuthCard>
     )
   }

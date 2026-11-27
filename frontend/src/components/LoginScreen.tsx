@@ -421,7 +421,7 @@ export function JoinScreen({ code, onSignedIn }: JoinScreenProps) {
       )}
       <Field
         label={vocabulary.handle}
-        hint="It's how organizers will find you and add you to events, so it needs to be one nobody else is using."
+        hint="Organizers use it to find you and add you to events. Pick one nobody else is using."
       >
         <Input
           value={handle}

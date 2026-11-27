@@ -31,12 +31,11 @@ export const vocabulary = {
   // What an account is known by: unique, and how people are added to events. Participant,
   // event and stage names are plain names that may repeat.
   handle: 'Pakadle Management handle',
-  handleHelp:
-    "Each handle belongs to one person, whatever the letter case. It's how people get added to events, so no two people can share one.",
+  handleHelp: 'Each handle belongs to one person, whatever the letter case. Organizers use it to add people to events.',
   refereeHandleHelp:
     "Enter the handle of someone who already has an account. If they don't have one yet, ask an admin to invite them.",
   avatarsHelp:
-    "Avatars load straight from Discord, so anyone viewing this event's participants also connects to Discord, which can see their IP address. Turn this off to show names only.",
+    "Avatars load straight from Discord. Anyone who views this event's participants also connects to Discord, and Discord can see their IP address. Turn this off to show names only.",
   sideHelp: 'A side is one participant in a match. Most matches have 2 sides facing each other.',
   bye: 'Bye',
   emptySide: 'TBD',
