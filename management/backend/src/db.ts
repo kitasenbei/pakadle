@@ -243,6 +243,15 @@ function availability(db: Db): void {
   `)
 }
 
+// The point of an event's image that stays in view wherever it is cropped (banner, cards, the
+// registration page), as percentages across and down. The centre until someone picks another.
+function imageFocus(db: Db): void {
+  db.exec(`
+    ALTER TABLE events ADD COLUMN image_focus_x REAL NOT NULL DEFAULT 50;
+    ALTER TABLE events ADD COLUMN image_focus_y REAL NOT NULL DEFAULT 50;
+  `)
+}
+
 const MIGRATIONS: Array<(db: Db) => void> = [
   baseline,
   addEventColor,
@@ -252,6 +261,7 @@ const MIGRATIONS: Array<(db: Db) => void> = [
   invites,
   discordRegistration,
   availability,
+  imageFocus,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length

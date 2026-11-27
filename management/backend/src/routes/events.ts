@@ -41,6 +41,8 @@ const eventCreateSchema = z.object({
   description: z.string().trim().max(LIMITS.description_length).nullable().optional(),
   color: z.enum(EVENT_COLORS).nullable().optional(),
   discord_avatars: z.boolean().optional(),
+  image_focus_x: z.number().min(0).max(100).optional(),
+  image_focus_y: z.number().min(0).max(100).optional(),
 })
 
 const eventUpdateSchema = eventCreateSchema.partial()

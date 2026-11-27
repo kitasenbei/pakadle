@@ -18,11 +18,13 @@ import {
   Title3,
   Tooltip,
   makeStyles,
+  mergeClasses,
   tokens,
 } from '@fluentui/react-components'
 import {
   AddRegular,
   CalendarStarRegular,
+  CloudRegular,
   DeleteRegular,
   EditRegular,
   ErrorCircleRegular,
@@ -68,6 +70,40 @@ const useStyles = makeStyles({
   },
   card: {
     minHeight: '112px',
+  },
+  cardBody: {
+    flexGrow: 1,
+    display: 'flex',
+    gap: tokens.spacingHorizontalM,
+    minWidth: 0,
+  },
+  cardMain: {
+    flexGrow: 1,
+    minWidth: 0,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: tokens.spacingVerticalS,
+  },
+  cardName: {
+    overflowWrap: 'anywhere',
+  },
+  // The event's image as a square on the right, or a grey placeholder when it has none.
+  thumb: {
+    flexShrink: 0,
+    alignSelf: 'flex-start',
+    width: '88px',
+    height: '88px',
+    borderRadius: tokens.borderRadiusMedium,
+    objectFit: 'cover',
+    display: 'block',
+  },
+  thumbEmpty: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: tokens.colorNeutralBackground3,
+    color: tokens.colorNeutralForeground3,
+    fontSize: '32px',
   },
   description: {
     flexGrow: 1,
@@ -151,70 +187,90 @@ function EventCard({ event, showOwner, onOpen, onEdit, onDelete }: EventCardProp
 
   return (
     <Card className={styles.card} onClick={onOpen} aria-label={`Open ${event.name}`}>
-      <CardHeader
-        header={<Text weight="semibold">{event.name}</Text>}
-        action={
-          <div className={styles.cardActions}>
-            <Popover withArrow positioning="below-end">
-              <PopoverTrigger disableButtonEnhancement>
-                <Button
-                  appearance="transparent"
-                  icon={<ErrorCircleRegular />}
-                  aria-label={`Details for ${event.name}`}
-                  onClick={(click) => click.stopPropagation()}
-                />
-              </PopoverTrigger>
-              <PopoverSurface onClick={(click) => click.stopPropagation()}>
-                <dl className={styles.details}>
-                  <dt>{vocabulary.participant.Many}</dt>
-                  <dd>{event.participant_count}</dd>
-                  <dt>{vocabulary.match.Many} played</dt>
-                  <dd>
-                    {event.total_matches > 0
-                      ? `${event.completed_matches} of ${event.total_matches}`
-                      : `No ${vocabulary.stage.many} yet`}
-                  </dd>
-                  {showOwner && (
-                    <>
-                      <dt>Owner</dt>
-                      <dd>{event.owner_name}</dd>
-                    </>
-                  )}
-                  <dt>Created</dt>
-                  <dd>{new Date(event.created_at).toLocaleDateString()}</dd>
-                </dl>
-              </PopoverSurface>
-            </Popover>
-            {(canEdit || canDelete) && (
-              <Menu>
-                <MenuTrigger disableButtonEnhancement>
-                  <Button
-                    appearance="transparent"
-                    icon={<MoreHorizontalRegular />}
-                    aria-label={`Actions for ${event.name}`}
-                    onClick={(click) => click.stopPropagation()}
-                  />
-                </MenuTrigger>
-                <MenuPopover onClick={(click) => click.stopPropagation()}>
-                  <MenuList>
-                    {canEdit && (
-                      <MenuItem icon={<EditRegular />} onClick={onEdit}>
-                        Edit
-                      </MenuItem>
-                    )}
-                    {canDelete && (
-                      <MenuItem icon={<DeleteRegular />} onClick={onDelete}>
-                        Delete
-                      </MenuItem>
-                    )}
-                  </MenuList>
-                </MenuPopover>
-              </Menu>
-            )}
-          </div>
-        }
-      />
-      <Body1 className={styles.description}>{event.description ?? ''}</Body1>
+      <div className={styles.cardBody}>
+        <div className={styles.cardMain}>
+          <CardHeader
+            header={
+              <Text weight="semibold" className={styles.cardName}>
+                {event.name}
+              </Text>
+            }
+            action={
+              <div className={styles.cardActions}>
+                <Popover withArrow positioning="below-end">
+                  <PopoverTrigger disableButtonEnhancement>
+                    <Button
+                      appearance="transparent"
+                      icon={<ErrorCircleRegular />}
+                      aria-label={`Details for ${event.name}`}
+                      onClick={(click) => click.stopPropagation()}
+                    />
+                  </PopoverTrigger>
+                  <PopoverSurface onClick={(click) => click.stopPropagation()}>
+                    <dl className={styles.details}>
+                      <dt>{vocabulary.participant.Many}</dt>
+                      <dd>{event.participant_count}</dd>
+                      <dt>{vocabulary.match.Many} played</dt>
+                      <dd>
+                        {event.total_matches > 0
+                          ? `${event.completed_matches} of ${event.total_matches}`
+                          : `No ${vocabulary.stage.many} yet`}
+                      </dd>
+                      {showOwner && (
+                        <>
+                          <dt>Owner</dt>
+                          <dd>{event.owner_name}</dd>
+                        </>
+                      )}
+                      <dt>Created</dt>
+                      <dd>{new Date(event.created_at).toLocaleDateString()}</dd>
+                    </dl>
+                  </PopoverSurface>
+                </Popover>
+                {(canEdit || canDelete) && (
+                  <Menu>
+                    <MenuTrigger disableButtonEnhancement>
+                      <Button
+                        appearance="transparent"
+                        icon={<MoreHorizontalRegular />}
+                        aria-label={`Actions for ${event.name}`}
+                        onClick={(click) => click.stopPropagation()}
+                      />
+                    </MenuTrigger>
+                    <MenuPopover onClick={(click) => click.stopPropagation()}>
+                      <MenuList>
+                        {canEdit && (
+                          <MenuItem icon={<EditRegular />} onClick={onEdit}>
+                            Edit
+                          </MenuItem>
+                        )}
+                        {canDelete && (
+                          <MenuItem icon={<DeleteRegular />} onClick={onDelete}>
+                            Delete
+                          </MenuItem>
+                        )}
+                      </MenuList>
+                    </MenuPopover>
+                  </Menu>
+                )}
+              </div>
+            }
+          />
+          <Body1 className={styles.description}>{event.description ?? ''}</Body1>
+        </div>
+        {event.has_background ? (
+          <img
+            className={styles.thumb}
+            src={`/api/events/${event.id}/background?v=${encodeURIComponent(event.background_updated_at ?? '')}`}
+            style={{ objectPosition: `${event.image_focus_x}% ${event.image_focus_y}%` }}
+            alt=""
+          />
+        ) : (
+          <span className={mergeClasses(styles.thumb, styles.thumbEmpty)} aria-hidden>
+            <CloudRegular />
+          </span>
+        )}
+      </div>
     </Card>
   )
 }

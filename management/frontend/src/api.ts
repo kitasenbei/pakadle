@@ -172,6 +172,7 @@ export const api = {
       full: boolean
       discord: boolean
       has_background: boolean
+      image_focus: [number, number]
       avatars: boolean
     }>(`/register/${encodeURIComponent(code)}`),
   getRegistration: (eventId: number) => request<Registration>(`/events/${eventId}/registration`),
@@ -208,6 +209,8 @@ export const api = {
   getEvent: (id: number) => request<EventDetails>(`/events/${id}`),
   createEvent: (data: EventInput) => request<EventDetails>('/events', json('POST', data)),
   updateEvent: (id: number, data: EventInput) => request<EventDetails>(`/events/${id}`, json('PUT', data)),
+  updateEventFocus: (id: number, x: number, y: number) =>
+    request<EventDetails>(`/events/${id}`, json('PUT', { image_focus_x: x, image_focus_y: y })),
   deleteEvent: (id: number) => request<unknown>(`/events/${id}`, remove),
   getEventBackground: (id: number) => send(`/events/${id}/background`).then((response) => response.blob()),
   uploadEventBackground: (id: number, file: Blob) =>

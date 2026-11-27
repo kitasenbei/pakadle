@@ -74,6 +74,9 @@ export interface Event {
   color: EventColor | null
   // Show Discord avatars of players who registered with Discord.
   discord_avatars: boolean
+  // Where the image stays in view when cropped, as percentages across and down.
+  image_focus_x: number
+  image_focus_y: number
   has_background: boolean
   background_updated_at: string | null
   created_at: string
