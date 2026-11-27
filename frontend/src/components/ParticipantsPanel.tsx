@@ -37,12 +37,7 @@ const useStyles = makeStyles({
     flexDirection: 'column',
     gap: tokens.spacingVerticalL,
     padding: tokens.spacingHorizontalL,
-    backgroundColor: tokens.colorNeutralBackgroundAlpha,
-    // Same surface as the bracket sheet: the event's image under a white wash.
-    backgroundImage: `linear-gradient(${settings.backdrop.veil}, ${settings.backdrop.veil}), var(--workspace-image, none)`,
-    backgroundSize: 'cover',
-    backgroundPosition: 'center',
-    backgroundRepeat: 'no-repeat',
+    backgroundColor: tokens.colorNeutralBackground1,
     border: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke2}`,
     borderRadius: tokens.borderRadiusLarge,
   },

@@ -47,7 +47,7 @@ export function BackgroundMenu({ eventId, hasBackground, onChanged }: Background
       <input ref={input} type="file" accept={limits.background_types.join(',')} hidden onChange={upload} />
       <Menu>
         <MenuTrigger disableButtonEnhancement>
-          <Tooltip content="Background image" relationship="label">
+          <Tooltip content="Event image" relationship="label">
             <Button appearance="subtle" icon={<ImageRegular />} disabled={busy} />
           </Tooltip>
         </MenuTrigger>

@@ -22,12 +22,7 @@ const useStyles = makeStyles({
     flexGrow: 1,
     minHeight: 0,
     overflow: 'auto',
-    backgroundColor: tokens.colorNeutralBackgroundAlpha,
-    // The event's uploaded image, set on the workspace shell; absent means a plain sheet.
-    backgroundImage: `linear-gradient(${settings.backdrop.veil}, ${settings.backdrop.veil}), var(--workspace-image, none)`,
-    backgroundSize: 'cover',
-    backgroundPosition: 'center',
-    backgroundRepeat: 'no-repeat',
+    backgroundColor: tokens.colorNeutralBackground1,
     border: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke2}`,
     borderRadius: tokens.borderRadiusLarge,
   },
@@ -47,11 +42,10 @@ const useStyles = makeStyles({
     top: 0,
     left: 0,
     pointerEvents: 'none',
-    filter: 'var(--connector-filter, none)',
   },
   connector: {
     fill: 'none',
-    stroke: `var(--connector-stroke, ${tokens.colorNeutralStroke1})`,
+    stroke: tokens.colorNeutralStroke1,
     strokeWidth: '2px',
   },
   connectorDecided: {

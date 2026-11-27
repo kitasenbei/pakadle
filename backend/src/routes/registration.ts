@@ -64,6 +64,10 @@ export function registrationRoutes(
       full: registration.limit !== null && registration.participants >= registration.limit,
       discord: options.discord !== null,
       has_background: getEvent(db, registration.event_id)?.has_background ?? false,
+      image_focus: [
+        getEvent(db, registration.event_id)?.image_focus_x ?? 50,
+        getEvent(db, registration.event_id)?.image_focus_y ?? 50,
+      ],
       avatars: getEvent(db, registration.event_id)?.discord_avatars ?? false,
     })
   })

@@ -28,3 +28,15 @@ test('a color outside the palette is refused', async () => {
   const response = await call(app, 'PUT', `/events/${EVENT}`, { color: '#ff0000' })
   assert.equal(response.status, 400)
 })
+
+test('an event remembers which part of its image to keep in view', async () => {
+  const { app } = setup(0)
+  const before = await call<{ image_focus_x: number; image_focus_y: number }>(app, 'GET', `/events/${EVENT}`)
+  assert.deepEqual([before.body.image_focus_x, before.body.image_focus_y], [50, 50], 'the centre at first')
+  const moved = await call<{ image_focus_x: number; image_focus_y: number }>(app, 'PUT', `/events/${EVENT}`, {
+    image_focus_x: 30,
+    image_focus_y: 72.5,
+  })
+  assert.deepEqual([moved.body.image_focus_x, moved.body.image_focus_y], [30, 72.5])
+  assert.equal((await call(app, 'PUT', `/events/${EVENT}`, { image_focus_y: 120 })).status, 400)
+})

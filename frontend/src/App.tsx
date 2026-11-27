@@ -18,6 +18,7 @@ import { api, setUnauthorizedHandler } from './api'
 import { AddParticipantDialog } from './components/AddParticipantDialog'
 import { BackgroundMenu } from './components/BackgroundMenu'
 import { EventsCatalogue } from './components/EventsCatalogue'
+import { ImageFocusDialog } from './components/ImageFocusDialog'
 import { JoinScreen, LoginScreen, SetupScreen } from './components/LoginScreen'
 import { AvailabilityScreen } from './components/AvailabilityScreen'
 import { RegisterScreen } from './components/RegisterScreen'
@@ -58,10 +59,6 @@ const useStyles = makeStyles({
     flexDirection: 'column',
     gap: tokens.spacingVerticalL,
   },
-  shellOnBackdrop: {
-    '--connector-stroke': tokens.colorNeutralStrokeAccessible,
-    '--connector-filter': 'drop-shadow(0 0 1px rgba(255, 255, 255, 0.9)) drop-shadow(0 0 2px rgba(255, 255, 255, 0.8))',
-  },
   // Subtle buttons and text sitting directly on the event color turn white.
   onColor: {
     color: tokens.colorNeutralForeground1,
@@ -83,6 +80,24 @@ const useStyles = makeStyles({
     '--colorBrandBackgroundSelected': tokens.colorBrandBackground2Pressed,
     '--colorNeutralForegroundOnBrand': tokens.colorBrandForeground1,
     '--colorNeutralStrokeOnBrand2': tokens.colorNeutralStroke2,
+  },
+  // The event's image in the middle of the header bar, fading out to both sides.
+  banner: {
+    position: 'absolute',
+    zIndex: 2,
+    left: '50%',
+    // The full height of the header strip: from the top of the page to the sheet.
+    top: 0,
+    transform: 'translateX(-50%)',
+    width: 'min(420px, 34%)',
+    height: `calc(${tokens.spacingVerticalXL} + 32px + ${tokens.spacingVerticalL})`,
+    objectFit: 'cover',
+    maskImage: 'linear-gradient(to right, transparent, black 20%, black 80%, transparent)',
+    pointerEvents: 'none',
+  },
+  bannerEditable: {
+    pointerEvents: 'auto',
+    cursor: 'pointer',
   },
   tabs: {
     position: 'relative',
@@ -269,6 +284,7 @@ function Workspace({ eventId, onBack, onSignOut }: WorkspaceProps) {
   const [tabSlot, setTabSlot] = useState<HTMLElement | null>(null)
   const [tabEndSlot, setTabEndSlot] = useState<HTMLElement | null>(null)
   const isNarrow = useMediaQuery(`(max-width: ${settings.narrowBreakpoint}px)`)
+  const [focusing, setFocusing] = useState(false)
   const selectedTab = useRef<HTMLButtonElement | null>(null)
   const event = usePolled(() => api.getEvent(eventId), `event-${eventId}`, settings.polling.event)
   const stages = usePolled(() => api.getStages(eventId), `stages-${eventId}`, settings.polling.stages)
@@ -324,19 +340,37 @@ function Workspace({ eventId, onBack, onSignOut }: WorkspaceProps) {
     )
   }
 
-  const onBackdrop = backgroundUrl !== null
   const can = (permission: string) => event.data?.permissions.includes(permission) ?? false
 
   return (
     <EventAccessProvider value={event.data.permissions}>
       <FluentProvider theme={theme}>
         <div
-          className={mergeClasses(styles.shell, onBackdrop && styles.shellOnBackdrop)}
+          className={styles.shell}
           style={{
             ...(onColor && { backgroundColor: eventColor }),
-            ...(onBackdrop && { '--workspace-image': `url(${backgroundUrl})` }),
           }}
         >
+          {backgroundUrl !== null && !isNarrow && (
+            <img
+              className={mergeClasses(styles.banner, can('events.edit') && styles.bannerEditable)}
+              src={backgroundUrl}
+              alt=""
+              style={{ objectPosition: `${event.data.image_focus_x}% ${event.data.image_focus_y}%` }}
+              title={can('events.edit') ? 'Choose what to show' : undefined}
+              onClick={can('events.edit') ? () => setFocusing(true) : undefined}
+            />
+          )}
+          {backgroundUrl !== null && (
+            <ImageFocusDialog
+              open={focusing}
+              eventId={eventId}
+              imageUrl={backgroundUrl}
+              focus={[event.data.image_focus_x, event.data.image_focus_y]}
+              onSaved={event.refresh}
+              onClose={() => setFocusing(false)}
+            />
+          )}
           <div className={styles.tabs}>
             <div className={mergeClasses(styles.navigation, onColor && styles.onColor)}>
               <Button

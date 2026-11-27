@@ -1,7 +1,7 @@
 import { type Db, NOW, type Row, updateRow } from '../db'
 import type { Event, EventColor, EventSummary } from '../types'
 
-const COLUMNS = `e.id, e.owner_id, e.name, e.description, e.color, e.discord_avatars, e.created_at,
+const COLUMNS = `e.id, e.owner_id, e.name, e.description, e.color, e.discord_avatars, e.image_focus_x, e.image_focus_y, e.created_at,
   e.background IS NOT NULL AS has_background, e.background_updated_at`
 
 function toEvent<T extends Event>(row: Row): T {
@@ -93,7 +93,14 @@ export function insertEvent(
 export function updateEvent(
   db: Db,
   id: number,
-  fields: { name?: string; description?: string | null; color?: EventColor | null; discord_avatars?: boolean },
+  fields: {
+    name?: string
+    description?: string | null
+    color?: EventColor | null
+    discord_avatars?: boolean
+    image_focus_x?: number
+    image_focus_y?: number
+  },
 ): void {
   updateRow(db, 'events', id, { ...fields })
 }

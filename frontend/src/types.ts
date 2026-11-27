@@ -51,6 +51,8 @@ export interface EventDetails {
   description: string | null
   color: string | null
   discord_avatars: boolean
+  image_focus_x: number
+  image_focus_y: number
   has_background: boolean
   background_updated_at: string | null
   created_at: string

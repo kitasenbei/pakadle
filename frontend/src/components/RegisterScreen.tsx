@@ -145,7 +145,12 @@ export function RegisterScreen({ code, result }: RegisterScreenProps) {
   }
 
   const cover = event.has_background ? (
-    <img className={styles.cover} src={`/api/register/${encodeURIComponent(code)}/background`} alt="" />
+    <img
+      className={styles.cover}
+      src={`/api/register/${encodeURIComponent(code)}/background`}
+      style={{ objectPosition: `${event.image_focus[0]}% ${event.image_focus[1]}%` }}
+      alt=""
+    />
   ) : null
 
   if (shown) {

@@ -18,8 +18,6 @@ export const settings = {
     padding: 24,
   },
   backdrop: {
-    // White wash laid over the uploaded image inside the workspace, so match cards stay readable.
-    veil: 'rgba(255, 255, 255, 0.6)',
     blur: '16px',
   },
   // The colors an event can pick, by the name the server stores: the color around the workspace
