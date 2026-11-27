@@ -83,6 +83,14 @@ test('upgrading a database with duplicate names numbers the later ones', () => {
   const db = openDatabase(path)
   // Put the database back the way it was before handles became unique.
   db.exec(`
+    DROP INDEX ux_events_registration_code;
+    DROP INDEX ux_participants_discord;
+    ALTER TABLE events DROP COLUMN registration_code;
+    ALTER TABLE events DROP COLUMN registration_open;
+    ALTER TABLE events DROP COLUMN registration_limit;
+    ALTER TABLE events DROP COLUMN discord_avatars;
+    ALTER TABLE participants DROP COLUMN discord_id;
+    ALTER TABLE participants DROP COLUMN discord_avatar;
     DROP TABLE invites;
     ALTER TABLE events DROP COLUMN deleted_at;
     ALTER TABLE events DROP COLUMN deleted_by;

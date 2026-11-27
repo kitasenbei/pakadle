@@ -29,6 +29,7 @@ import {
   updateEvent,
 } from '../store/events'
 import { insertParticipant, listParticipants } from '../store/participants'
+import { type Registration, getRegistration, updateRegistration } from '../store/registration'
 import { deleteAllStages, insertStage, listStageSummaries } from '../store/stages'
 import { findUserByName, getUser } from '../store/users'
 import { EVENT_COLORS, type Event, NON_DELEGABLE_PERMISSIONS, PLACEMENTS, type User } from '../types'
@@ -39,6 +40,7 @@ const eventCreateSchema = z.object({
   name: z.string().trim().min(1).max(LIMITS.name_length),
   description: z.string().trim().max(LIMITS.description_length).nullable().optional(),
   color: z.enum(EVENT_COLORS).nullable().optional(),
+  discord_avatars: z.boolean().optional(),
 })
 
 const eventUpdateSchema = eventCreateSchema.partial()
@@ -46,6 +48,17 @@ const eventUpdateSchema = eventCreateSchema.partial()
 const refereeSchema = z.object({
   name: z.string().trim().min(1).max(LIMITS.name_length),
 })
+
+const registrationSchema = z.object({
+  open: z.boolean().optional(),
+  limit: z.number().int().min(1).max(LIMITS.participants_per_generation).nullable().optional(),
+  new_link: z.boolean().optional(),
+})
+
+function registrationJson(registration: Registration) {
+  const { event_id: _eventId, event_name: _eventName, ...rest } = registration
+  return rest
+}
 
 const generateSchema = z.object({
   format: z.string(),
@@ -114,6 +127,19 @@ export function eventRoutes(db: Db): Hono<AppEnv> {
   router.delete('/:id/forever', requireRoot(), (c) => {
     deleteEvent(db, trashedId(c))
     return c.json({ message: 'Event deleted for good' })
+  })
+
+  // Whether players can sign themselves up with Discord, through a link only the organizer shares.
+  router.get('/:id/registration', (c) => {
+    const event = requireEvent(db, c, 'participants.manage')
+    return c.json(registrationJson(getRegistration(db, event.id)))
+  })
+
+  router.put('/:id/registration', async (c) => {
+    const event = requireEvent(db, c, 'participants.manage')
+    const data = await parseBody(c, registrationSchema)
+    updateRegistration(db, event.id, { open: data.open, limit: data.limit, newLink: data.new_link })
+    return c.json(registrationJson(getRegistration(db, event.id)))
   })
 
   router.get('/:id/background', (c) => {

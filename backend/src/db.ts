@@ -212,6 +212,22 @@ function invites(db: Db): void {
   `)
 }
 
+// Players can register for an event with Discord through a public link. Only their Discord ID
+// (to stop double sign-ups), display name and avatar are kept, as a participant; no account.
+// An event can hide avatars, which load from Discord and so tell Discord who is looking.
+function discordRegistration(db: Db): void {
+  db.exec(`
+    ALTER TABLE events ADD COLUMN registration_code TEXT;
+    ALTER TABLE events ADD COLUMN registration_open INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE events ADD COLUMN registration_limit INTEGER;
+    ALTER TABLE events ADD COLUMN discord_avatars INTEGER NOT NULL DEFAULT 1;
+    CREATE UNIQUE INDEX ux_events_registration_code ON events (registration_code);
+    ALTER TABLE participants ADD COLUMN discord_id TEXT;
+    ALTER TABLE participants ADD COLUMN discord_avatar TEXT;
+    CREATE UNIQUE INDEX ux_participants_discord ON participants (event_id, discord_id);
+  `)
+}
+
 const MIGRATIONS: Array<(db: Db) => void> = [
   baseline,
   addEventColor,
@@ -219,6 +235,7 @@ const MIGRATIONS: Array<(db: Db) => void> = [
   passwordsAndSessions,
   trashAndModeration,
   invites,
+  discordRegistration,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length

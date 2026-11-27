@@ -108,6 +108,17 @@ export interface Invite {
   expires_at: string
 }
 
+export interface Registration {
+  code: string | null
+  open: boolean
+  limit: number | null
+  participants: number
+}
+
+export function registrationUrl(code: string): string {
+  return `${window.location.origin}/#/register/${code}`
+}
+
 export interface CreatedInvite {
   invite: { id: number; code: string; expires_at: string }
 }
@@ -139,6 +150,18 @@ export const api = {
   createInvite: (grant: GrantInput | null) => request<CreatedInvite>('/users/invites', json('POST', { grant })),
   getInvites: () => request<{ invites: Invite[] }>('/users/invites'),
   revokeInvite: (id: number) => request<unknown>(`/users/invites/${id}`, remove),
+  getRegistrationPage: (code: string) =>
+    request<{
+      event_name: string
+      open: boolean
+      full: boolean
+      discord: boolean
+      has_background: boolean
+      avatars: boolean
+    }>(`/register/${encodeURIComponent(code)}`),
+  getRegistration: (eventId: number) => request<Registration>(`/events/${eventId}/registration`),
+  updateRegistration: (eventId: number, changes: { open?: boolean; limit?: number | null; new_link?: boolean }) =>
+    request<Registration>(`/events/${eventId}/registration`, json('PUT', changes)),
   checkInvite: (code: string) =>
     request<{ invited_by: string | null; expires_at: string }>(`/auth/invites/${encodeURIComponent(code)}`),
   join: (code: string, handle: string, password: string, remember: boolean) =>

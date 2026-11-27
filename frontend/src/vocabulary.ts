@@ -34,6 +34,8 @@ export const vocabulary = {
   handleHelp: 'Unique to one person, in any letter case. It is how people are added to events, so no two can share it.',
   refereeHandleHelp:
     'The handle of someone who already has an account. Only an admin creates accounts, so ask one if they have none yet.',
+  avatarsHelp:
+    "Discord avatars load from Discord's servers, so everyone who views this event's participants also connects to Discord, which sees their IP address. Turn this off to show names only.",
   sideHelp: 'A side is one participant in a match. Most matches have 2 sides facing each other.',
   bye: 'Bye',
   emptySide: 'TBD',

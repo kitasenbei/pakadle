@@ -3,6 +3,7 @@ import type { Db } from './db'
 import { AppError } from './errors'
 import { type AppEnv, authenticate } from './http'
 import { passwordRoutes, publicAuthRoutes } from './routes/auth'
+import { type RegistrationOptions, registrationRoutes } from './routes/registration'
 import { eventRoutes } from './routes/events'
 import { matchRoutes } from './routes/matches'
 import { metaRoutes } from './routes/meta'
@@ -14,11 +15,14 @@ import { globalPermissions, unrestrictedPermissions } from './store/access'
 import { passwordHashOf } from './store/auth'
 import { PERMISSIONS } from './types'
 
-export function createApp(db: Db): Hono<AppEnv> {
+const NO_DISCORD: RegistrationOptions = { discord: null, publicUrl: '', fetch: globalThis.fetch }
+
+export function createApp(db: Db, registration: RegistrationOptions = NO_DISCORD): Hono<AppEnv> {
   const app = new Hono<AppEnv>().basePath('/api')
 
   // Registered before the session check, so signing in does not need a session.
   app.route('/auth', publicAuthRoutes(db))
+  app.route('/register', registrationRoutes(db, registration))
   app.use('*', authenticate(db))
   app.route('/auth', passwordRoutes(db))
   app.get('/auth/me', (c) => {
@@ -30,7 +34,7 @@ export function createApp(db: Db): Hono<AppEnv> {
       is_owner: unrestrictedPermissions(db, user).length === PERMISSIONS.length,
     })
   })
-  app.route('/meta', metaRoutes(db))
+  app.route('/meta', metaRoutes(db, registration.discord !== null))
   app.route('/users', userRoutes(db))
   app.route('/policies', policyRoutes(db))
   app.route('/events', eventRoutes(db))

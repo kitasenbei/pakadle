@@ -18,7 +18,8 @@ import { ChevronLeftRegular, ChevronRightRegular, DeleteRegular } from '@fluentu
 import { useState } from 'react'
 import { api } from '../api'
 import { useNotify } from '../hooks/useNotify'
-import { useEventCan } from '../session'
+import { RegistrationCard } from './RegistrationCard'
+import { useEventCan, useSession } from '../session'
 import { settings } from '../settings'
 import type { Participant } from '../types'
 import { vocabulary } from '../vocabulary'
@@ -81,14 +82,16 @@ const useStyles = makeStyles({
 })
 
 export interface ParticipantsPanelProps {
+  eventId: number
   participants: Participant[]
   onChanged: () => void
 }
 
-export function ParticipantsPanel({ participants, onChanged }: ParticipantsPanelProps) {
+export function ParticipantsPanel({ eventId, participants, onChanged }: ParticipantsPanelProps) {
   const styles = useStyles()
   const notify = useNotify()
   const canManage = useEventCan()('participants.manage')
+  const { discord_registration: discordRegistration } = useSession().meta
   const [requestedPage, setRequestedPage] = useState(0)
   const pageCount = Math.max(1, Math.ceil(participants.length / PAGE_SIZE))
   const page = Math.min(requestedPage, pageCount - 1)
@@ -105,6 +108,7 @@ export function ParticipantsPanel({ participants, onChanged }: ParticipantsPanel
 
   return (
     <div className={styles.panel}>
+      {discordRegistration && canManage && <RegistrationCard eventId={eventId} />}
       <div className={styles.tableWrap}>
         <Table aria-label={vocabulary.participant.Many}>
           <TableHeader>
@@ -118,9 +122,22 @@ export function ParticipantsPanel({ participants, onChanged }: ParticipantsPanel
             {visible.map((participant) => (
               <TableRow key={participant.id}>
                 <TableCell>
-                  <TableCellLayout media={<Avatar size={28} name={participant.name} />}>
+                  <TableCellLayout
+                    media={
+                      <Avatar
+                        size={28}
+                        name={participant.name}
+                        image={participant.avatar_url ? { src: participant.avatar_url, alt: '' } : undefined}
+                      />
+                    }
+                  >
                     <span className={styles.name}>
                       {participant.name}
+                      {participant.from_discord && !participant.is_registered && (
+                        <Badge appearance="tint" color="warning" size="small">
+                          Waiting for approval
+                        </Badge>
+                      )}
                       {participant.is_placed && !participant.stays_playing && (
                         <Badge appearance="tint" color="subtle" size="small">
                           Eliminated

@@ -1,11 +1,15 @@
 import { type Db, NOW, type Row, updateRow } from '../db'
 import type { Event, EventColor, EventSummary } from '../types'
 
-const COLUMNS = `e.id, e.owner_id, e.name, e.description, e.color, e.created_at,
+const COLUMNS = `e.id, e.owner_id, e.name, e.description, e.color, e.discord_avatars, e.created_at,
   e.background IS NOT NULL AS has_background, e.background_updated_at`
 
 function toEvent<T extends Event>(row: Row): T {
-  return { ...(row as unknown as T), has_background: row.has_background === 1 }
+  return {
+    ...(row as unknown as T),
+    has_background: row.has_background === 1,
+    discord_avatars: row.discord_avatars === 1,
+  }
 }
 
 export function listEventSummaries(db: Db, ownerId: number | null): EventSummary[] {
@@ -66,18 +70,30 @@ export function restoreEvent(db: Db, id: number): void {
 
 export function insertEvent(
   db: Db,
-  event: { owner_id: number; name: string; description?: string | null; color?: EventColor | null },
+  event: {
+    owner_id: number
+    name: string
+    description?: string | null
+    color?: EventColor | null
+    discord_avatars?: boolean
+  },
 ): Event {
   const result = db
-    .prepare('INSERT INTO events (owner_id, name, description, color) VALUES (?, ?, ?, ?)')
-    .run(event.owner_id, event.name, event.description ?? null, event.color ?? null)
+    .prepare('INSERT INTO events (owner_id, name, description, color, discord_avatars) VALUES (?, ?, ?, ?, ?)')
+    .run(
+      event.owner_id,
+      event.name,
+      event.description ?? null,
+      event.color ?? null,
+      event.discord_avatars === false ? 0 : 1,
+    )
   return getEvent(db, Number(result.lastInsertRowid)) as Event
 }
 
 export function updateEvent(
   db: Db,
   id: number,
-  fields: { name?: string; description?: string | null; color?: EventColor | null },
+  fields: { name?: string; description?: string | null; color?: EventColor | null; discord_avatars?: boolean },
 ): void {
   updateRow(db, 'events', id, { ...fields })
 }

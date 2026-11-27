@@ -70,7 +70,7 @@ const useStyles = makeStyles({
   },
 })
 
-function AuthCard({ children, onSubmit }: { children: ReactNode; onSubmit: (event: FormEvent) => void }) {
+export function AuthCard({ children, onSubmit }: { children: ReactNode; onSubmit: (event: FormEvent) => void }) {
   const styles = useStyles()
   return (
     <main className={styles.screen}>
@@ -107,12 +107,14 @@ export function SecretInput(props: Omit<InputProps, 'type' | 'contentAfter'> & {
 }
 
 export interface LoginScreenProps {
+  // The main account's recovery-key sign-in. It is only reachable at #/recover, never linked
+  // from the sign-in screen, so nobody else is shown that it exists.
+  recovering: boolean
   onSignedIn: () => void
 }
 
-export function LoginScreen({ onSignedIn }: LoginScreenProps) {
+export function LoginScreen({ recovering, onSignedIn }: LoginScreenProps) {
   const styles = useStyles()
-  const [recovering, setRecovering] = useState(false)
   const [handle, setHandle] = useState('')
   const [secret, setSecret] = useState('')
   const [remember, setRemember] = useState(false)
@@ -191,18 +193,11 @@ export function LoginScreen({ onSignedIn }: LoginScreenProps) {
       >
         Sign in
       </Button>
-      <Link
-        as="button"
-        type="button"
-        className={styles.switch}
-        onClick={() => {
-          setRecovering((current) => !current)
-          setSecret('')
-          setError(null)
-        }}
-      >
-        {recovering ? 'Sign in with a password' : 'Main account recovery'}
-      </Link>
+      {recovering && (
+        <Link className={styles.switch} href="#/">
+          Sign in with a password
+        </Link>
+      )}
     </AuthCard>
   )
 }

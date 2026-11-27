@@ -19,6 +19,7 @@ import { AddParticipantDialog } from './components/AddParticipantDialog'
 import { BackgroundMenu } from './components/BackgroundMenu'
 import { EventsCatalogue } from './components/EventsCatalogue'
 import { JoinScreen, LoginScreen, SetupScreen } from './components/LoginScreen'
+import { RegisterScreen } from './components/RegisterScreen'
 import { OwnerPage } from './components/OwnerPage'
 import { ParticipantsPanel } from './components/ParticipantsPanel'
 import { RefereesDialog } from './components/RefereesDialog'
@@ -203,6 +204,8 @@ type Route =
   | { page: 'event'; eventId: number }
   | { page: 'setup'; code: string }
   | { page: 'join'; code: string }
+  | { page: 'recover' }
+  | { page: 'register'; code: string; result: string | null }
 
 function readRoute(): Route {
   const hash = window.location.hash
@@ -217,6 +220,13 @@ function readRoute(): Route {
   const match = /^#\/events\/(\d+)$/.exec(hash)
   if (match) {
     return { page: 'event', eventId: Number(match[1]) }
+  }
+  const register = /^#\/register\/([A-Za-z0-9_-]+)(?:\/([a-z]+))?$/.exec(hash)
+  if (register) {
+    return { page: 'register', code: register[1] ?? '', result: register[2] ?? null }
+  }
+  if (hash === '#/recover') {
+    return { page: 'recover' }
   }
   return hash === '#/owner' ? { page: 'owner' } : { page: 'catalogue' }
 }
@@ -369,7 +379,7 @@ function Workspace({ eventId, onBack, onSignOut }: WorkspaceProps) {
           </div>
           <div className={styles.content}>
             {participantsOpen ? (
-              <ParticipantsPanel participants={participantList} onChanged={participants.refresh} />
+              <ParticipantsPanel eventId={eventId} participants={participantList} onChanged={participants.refresh} />
             ) : (
               <StagePage
                 eventId={eventId}
@@ -488,7 +498,7 @@ export function App() {
   }, [load])
 
   const signedIn = () => {
-    if (route.page === 'setup' || route.page === 'join') {
+    if (route.page === 'setup' || route.page === 'join' || route.page === 'recover') {
       navigate('')
     }
     void load()
@@ -498,7 +508,9 @@ export function App() {
     <FluentProvider theme={lightTheme}>
       <Toaster toasterId={TOASTER_ID} />
       <div className={styles.root}>
-        {route.page === 'setup' ? (
+        {route.page === 'register' ? (
+          <RegisterScreen key={route.code} code={route.code} result={route.result} />
+        ) : route.page === 'setup' ? (
           <SetupScreen key={route.code} code={route.code} onSignedIn={signedIn} />
         ) : route.page === 'join' ? (
           <JoinScreen key={route.code} code={route.code} onSignedIn={signedIn} />
@@ -507,7 +519,7 @@ export function App() {
             <Spinner size="large" label="Signing in..." />
           </div>
         ) : session === null ? (
-          <LoginScreen onSignedIn={signedIn} />
+          <LoginScreen key={route.page} recovering={route.page === 'recover'} onSignedIn={signedIn} />
         ) : (
           <SessionProvider value={{ ...session, refresh: () => void load() }}>
             <SignedIn onSignOut={signOut} />

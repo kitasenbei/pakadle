@@ -30,6 +30,7 @@ export interface Meta {
   statuses: Array<{ id: MatchStatus; finished: boolean }>
   permissions: Array<{ id: string; label: string; global: boolean }>
   scopes: Array<{ id: GrantScope; label: string }>
+  discord_registration: boolean
   colors: string[]
   limits: {
     name_length: number
@@ -49,6 +50,7 @@ export interface EventDetails {
   name: string
   description: string | null
   color: string | null
+  discord_avatars: boolean
   has_background: boolean
   background_updated_at: string | null
   created_at: string
@@ -94,6 +96,7 @@ export interface EventInput {
   name: string
   description: string | null
   color: string | null
+  discord_avatars: boolean
 }
 
 export interface Participant {
@@ -103,6 +106,8 @@ export interface Participant {
   is_registered: boolean
   stays_playing: boolean
   is_placed: boolean
+  from_discord: boolean
+  avatar_url: string | null
   created_at: string
 }
 

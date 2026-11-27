@@ -40,7 +40,7 @@ const SCOPE_LABELS: Record<GrantScope, string> = {
   event: 'One event',
 }
 
-export function metaRoutes(db: Db): Hono<AppEnv> {
+export function metaRoutes(db: Db, discordRegistration: boolean): Hono<AppEnv> {
   const router = new Hono<AppEnv>()
 
   router.get('/', (c) =>
@@ -56,6 +56,7 @@ export function metaRoutes(db: Db): Hono<AppEnv> {
       scopes: GRANT_SCOPES.map((id) => ({ id, label: SCOPE_LABELS[id] })),
       colors: EVENT_COLORS,
       limits: LIMITS,
+      discord_registration: discordRegistration,
     }),
   )
 

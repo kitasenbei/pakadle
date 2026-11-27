@@ -2,15 +2,29 @@ import { type Db, type Row, updateRow } from '../db'
 import type { Participant } from '../types'
 
 const SELECT = `SELECT p.*,
-  EXISTS (SELECT 1 FROM match_slots ms WHERE ms.participant_id = p.id) AS is_placed
+  EXISTS (SELECT 1 FROM match_slots ms WHERE ms.participant_id = p.id) AS is_placed,
+  (SELECT e.discord_avatars FROM events e WHERE e.id = p.event_id) AS show_avatar
   FROM participants p`
 
+// Discord's picture for an account, or the default one Discord shows when there is none.
+function discordAvatarUrl(discordId: string, avatar: string | null): string {
+  if (avatar) {
+    return `https://cdn.discordapp.com/avatars/${discordId}/${avatar}.png?size=64`
+  }
+  return `https://cdn.discordapp.com/embed/avatars/${Number((BigInt(discordId) >> 22n) % 6n)}.png`
+}
+
 function toParticipant(row: Row): Participant {
+  const { discord_id: discordId, discord_avatar: avatar, show_avatar: showAvatar, ...rest } = row
+  const fromDiscord = typeof discordId === 'string'
   return {
-    ...(row as unknown as Participant),
+    ...(rest as unknown as Participant),
     is_registered: row.is_registered === 1,
     stays_playing: row.stays_playing === 1,
     is_placed: row.is_placed === 1,
+    from_discord: fromDiscord,
+    avatar_url:
+      fromDiscord && showAvatar === 1 ? discordAvatarUrl(discordId, typeof avatar === 'string' ? avatar : null) : null,
   }
 }
 
