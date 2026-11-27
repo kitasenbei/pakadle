@@ -18,16 +18,50 @@ export function listEventSummaries(db: Db, ownerId: number | null): EventSummary
           WHERE s.event_id = e.id AND m.is_completed = 1) AS completed_matches
       FROM events e
       JOIN users u ON u.id = e.owner_id
-      WHERE ? IS NULL OR e.owner_id = ?
+      WHERE e.deleted_at IS NULL AND (? IS NULL OR e.owner_id = ?)
       ORDER BY e.id DESC`,
     )
     .all(ownerId, ownerId)
     .map((row) => toEvent<EventSummary>(row))
 }
 
+// Events in the trash are invisible here, so every route treats them as not found.
 export function getEvent(db: Db, id: number): Event | null {
-  const row = db.prepare(`SELECT ${COLUMNS} FROM events e WHERE e.id = ?`).get(id)
+  const row = db.prepare(`SELECT ${COLUMNS} FROM events e WHERE e.id = ? AND e.deleted_at IS NULL`).get(id)
   return row ? toEvent<Event>(row) : null
+}
+
+export interface TrashedEvent {
+  id: number
+  name: string
+  owner_name: string
+  deleted_at: string
+  deleted_by_name: string | null
+}
+
+export function listTrashedEvents(db: Db): TrashedEvent[] {
+  return db
+    .prepare(
+      `SELECT e.id, e.name, owner.name AS owner_name, e.deleted_at, deleter.name AS deleted_by_name
+      FROM events e
+      JOIN users owner ON owner.id = e.owner_id
+      LEFT JOIN users deleter ON deleter.id = e.deleted_by
+      WHERE e.deleted_at IS NOT NULL
+      ORDER BY e.deleted_at DESC`,
+    )
+    .all() as unknown as TrashedEvent[]
+}
+
+export function isTrashedEvent(db: Db, id: number): boolean {
+  return Boolean(db.prepare('SELECT 1 FROM events WHERE id = ? AND deleted_at IS NOT NULL').get(id))
+}
+
+export function trashEvent(db: Db, id: number, deletedBy: number): void {
+  db.prepare(`UPDATE events SET deleted_at = ${NOW}, deleted_by = ? WHERE id = ?`).run(deletedBy, id)
+}
+
+export function restoreEvent(db: Db, id: number): void {
+  db.prepare('UPDATE events SET deleted_at = NULL, deleted_by = NULL WHERE id = ?').run(id)
 }
 
 export function insertEvent(

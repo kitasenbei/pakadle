@@ -1,4 +1,5 @@
 import type { Context, MiddlewareHandler } from 'hono'
+import { getCookie } from 'hono/cookie'
 import type { z } from 'zod'
 import type { Db } from './db'
 import { AppError } from './errors'
@@ -7,7 +8,8 @@ import { getEvent } from './store/events'
 import { eventIdOfStage, getMatch } from './store/matches'
 import { getParticipant } from './store/participants'
 import { getStage } from './store/stages'
-import { findUserByToken } from './store/users'
+import { sessionUserId } from './store/auth'
+import { findRootByRecoveryKey, getUser } from './store/users'
 import type { Event, Match, Participant, Permission, Stage, User } from './types'
 
 export type AppEnv = { Variables: { user: User } }
@@ -31,13 +33,22 @@ export function parseId(c: Context, notFoundMessage: string): number {
   return id
 }
 
+export const SESSION_COOKIE = 'pm_session'
+
+// The browser sends its session as a cookie. Scripts and tests may send a session, or the main
+// account's ADMIN_TOKEN recovery key, as a Bearer token instead.
+export function sessionToken(c: Context): string {
+  const header = c.req.header('authorization') ?? ''
+  return header.startsWith('Bearer ') ? header.slice('Bearer '.length) : (getCookie(c, SESSION_COOKIE) ?? '')
+}
+
 export function authenticate(db: Db): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
-    const header = c.req.header('authorization') ?? ''
-    const token = header.startsWith('Bearer ') ? header.slice('Bearer '.length) : ''
-    const user = token === '' ? null : findUserByToken(db, token)
+    const token = sessionToken(c)
+    const userId = token === '' ? null : sessionUserId(db, token)
+    const user = userId !== null ? getUser(db, userId) : token === '' ? null : findRootByRecoveryKey(db, token)
     if (!user) {
-      throw new AppError(401, 'A valid access token is required')
+      throw new AppError(401, 'Please sign in')
     }
     c.set('user', user)
     await next()
@@ -51,6 +62,16 @@ export function requireGlobal(db: Db, ...anyOf: Permission[]): MiddlewareHandler
     const held = globalPermissions(db, c.get('user'))
     if (!anyOf.some((permission) => held.includes(permission))) {
       throw new AppError(403, DENIED)
+    }
+    await next()
+  }
+}
+
+// The trash is the main account's alone: nobody else sees what was deleted or brings it back.
+export function requireRoot(): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    if (!c.get('user').is_root) {
+      throw new AppError(404, 'Not found')
     }
     await next()
   }

@@ -30,7 +30,7 @@ const PERMISSION_LABELS: Record<Permission, string> = {
   'matches.score': 'Record results',
   'referees.manage': 'Invite referees',
   'people.manage': 'Manage people and their access',
-  'tokens.issue': 'Issue access tokens',
+  'tokens.issue': 'Create accounts and reset passwords',
   'policies.manage': 'Manage policies',
 }
 

@@ -26,6 +26,7 @@ import {
   DeleteRegular,
   EditRegular,
   ErrorCircleRegular,
+  KeyRegular,
   MoreHorizontalRegular,
   PeopleRegular,
   ShieldPersonRegular,
@@ -41,6 +42,7 @@ import type { EventInput, EventSummary } from '../types'
 import { ConfirmDialog } from './ConfirmDialog'
 import { EventDialog, type EventDialogTarget } from './EventDialog'
 import { PeopleDialog } from './PeopleDialog'
+import { PasswordDialog } from './PasswordDialog'
 import { SignOutButton } from './SignOutButton'
 
 const useStyles = makeStyles({
@@ -226,7 +228,9 @@ export interface EventsCatalogueProps {
 export function EventsCatalogue({ onOpen, onOwner, onSignOut }: EventsCatalogueProps) {
   const styles = useStyles()
   const notify = useNotify()
-  const { user, isOwner } = useSession()
+  const { user, isOwner, hasPassword, refresh } = useSession()
+  // The main account, signed in with its recovery key, is asked to set a password straight away.
+  const [passwordOpen, setPasswordOpen] = useState(!hasPassword)
   const can = useCan()
   const events = usePolled(api.getEvents, 'events', settings.polling.events)
   const [peopleOpen, setPeopleOpen] = useState(false)
@@ -318,8 +322,12 @@ export function EventsCatalogue({ onOpen, onOwner, onSignOut }: EventsCatalogueP
             Owner
           </Button>
         )}
+        <Button icon={<KeyRegular />} onClick={() => setPasswordOpen(true)}>
+          Password
+        </Button>
         <SignOutButton labelled onSignOut={onSignOut} />
       </div>
+      <PasswordDialog open={passwordOpen} onClose={() => setPasswordOpen(false)} onChanged={refresh} />
       {managesPeople && <PeopleDialog open={peopleOpen} onClose={() => setPeopleOpen(false)} />}
       <EventDialog target={dialog} onSubmit={submit} onClose={() => setDialog(null)} />
       <ConfirmDialog
@@ -330,10 +338,11 @@ export function EventsCatalogue({ onOpen, onOwner, onSignOut }: EventsCatalogueP
         onConfirm={() => void confirmDelete()}
         onClose={() => setDeleting(null)}
       >
-        <MessageBar intent="warning">
+        <MessageBar intent="warning" layout="multiline">
           <MessageBarBody>
-            <strong>{lastDeleting?.name}</strong> and all of its {vocabulary.participant.many}, {vocabulary.stage.many}{' '}
-            and {vocabulary.match.many} will be deleted.
+            <strong>{lastDeleting?.name}</strong> moves to the trash with all of its {vocabulary.participant.many},{' '}
+            {vocabulary.stage.many} and {vocabulary.match.many}.{' '}
+            {user.is_root ? 'You can restore it from the Trash on the Owner page.' : 'Only the owner can restore it.'}
           </MessageBarBody>
         </MessageBar>
       </ConfirmDialog>

@@ -1,4 +1,4 @@
-import { Button, Text, Tooltip } from '@fluentui/react-components'
+import { Button, Tooltip } from '@fluentui/react-components'
 import { SignOutRegular } from '@fluentui/react-icons'
 import { useState } from 'react'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -24,14 +24,12 @@ export function SignOutButton({ labelled = false, onSignOut }: SignOutButtonProp
       )}
       <ConfirmDialog
         open={open}
-        title="Sign out"
+        title="Sign out?"
         confirmLabel="Sign out"
         busy={false}
         onConfirm={onSignOut}
         onClose={() => setOpen(false)}
-      >
-        <Text>You will need your access token to sign in again.</Text>
-      </ConfirmDialog>
+      />
     </>
   )
 }

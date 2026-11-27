@@ -26,7 +26,7 @@ export interface ConfirmDialogProps {
   confirmLabel: string
   busy: boolean
   confirmDisabled?: boolean
-  children: ReactNode
+  children?: ReactNode
   onConfirm: () => void
   onClose: () => void
 }
@@ -55,9 +55,11 @@ export function ConfirmDialog({
       <DialogSurface>
         <DialogBody>
           <DialogTitle>{title}</DialogTitle>
-          <DialogContent>
-            <div className={styles.content}>{children}</div>
-          </DialogContent>
+          {children !== undefined && (
+            <DialogContent>
+              <div className={styles.content}>{children}</div>
+            </DialogContent>
+          )}
           <DialogActions>
             <Button appearance="secondary" disabled={busy} onClick={onClose}>
               Cancel

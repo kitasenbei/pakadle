@@ -1,5 +1,7 @@
 import {
   Button,
+  Caption1,
+  Combobox,
   Dialog,
   DialogActions,
   DialogBody,
@@ -7,21 +9,21 @@ import {
   DialogSurface,
   DialogTitle,
   Field,
-  Input,
+  InfoLabel,
   MessageBar,
   MessageBarBody,
+  Option,
   Tooltip,
   makeStyles,
   tokens,
 } from '@fluentui/react-components'
-import { AddRegular, DeleteRegular, KeyResetRegular } from '@fluentui/react-icons'
+import { AddRegular, DeleteRegular } from '@fluentui/react-icons'
 import { type FormEvent, useState } from 'react'
 import { api, errorMessage } from '../api'
 import { usePolled } from '../hooks/usePolled'
 import { useSession } from '../session'
 import { settings } from '../settings'
 import { vocabulary } from '../vocabulary'
-import { type IssuedAccess, TokenNotice } from './TokenNotice'
 
 const useStyles = makeStyles({
   content: {
@@ -37,6 +39,10 @@ const useStyles = makeStyles({
   grow: {
     flexGrow: 1,
   },
+  optionEvents: {
+    display: 'block',
+    color: tokens.colorNeutralForeground3,
+  },
   row: {
     display: 'flex',
     alignItems: 'center',
@@ -50,20 +56,24 @@ function Referees({ eventId }: { eventId: number }) {
   const styles = useStyles()
   const { limits } = useSession().meta
   const referees = usePolled(() => api.getReferees(eventId), `referees-${eventId}`, settings.polling.events)
+  const suggestions = usePolled(
+    () => api.getRefereeSuggestions(eventId),
+    `referee-suggestions-${eventId}`,
+    settings.polling.events,
+  )
   const [name, setName] = useState('')
+  const [added, setAdded] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [issued, setIssued] = useState<IssuedAccess | null>(null)
 
-  const run = async (action: () => Promise<IssuedAccess | null>) => {
+  const run = async (action: () => Promise<void>) => {
     setBusy(true)
     setError(null)
+    setAdded(null)
     try {
-      const result = await action()
-      if (result) {
-        setIssued(result)
-      }
+      await action()
       referees.refresh()
+      suggestions.refresh()
     } catch (reason) {
       setError(errorMessage(reason))
     } finally {
@@ -71,12 +81,16 @@ function Referees({ eventId }: { eventId: number }) {
     }
   }
 
+  const known = suggestions.data?.suggestions ?? []
+  const typed = name.trim().toLowerCase()
+  const matching = known.filter((suggestion) => suggestion.name.toLowerCase().includes(typed))
+
   const add = (event: FormEvent) => {
     event.preventDefault()
     void run(async () => {
       const result = await api.addReferee(eventId, name.trim())
       setName('')
-      return result
+      setAdded(result.user.name)
     })
   }
 
@@ -87,16 +101,41 @@ function Referees({ eventId }: { eventId: number }) {
           <MessageBarBody>{error}</MessageBarBody>
         </MessageBar>
       )}
-      {issued !== null && <TokenNotice issued={issued} />}
+      {added !== null && (
+        <MessageBar intent="success">
+          <MessageBarBody>
+            {added} can now referee this {vocabulary.event.one}.
+          </MessageBarBody>
+        </MessageBar>
+      )}
       <form className={styles.form} onSubmit={add}>
-        <Field label="Name" required className={styles.grow}>
-          <Input
+        <Field
+          label={{ children: <InfoLabel info={vocabulary.refereeHandleHelp}>{vocabulary.handle}</InfoLabel> }}
+          required
+          className={styles.grow}
+        >
+          <Combobox
+            freeform
             value={name}
             maxLength={limits.name_length}
             disabled={busy}
             autoFocus
-            onChange={(_, data) => setName(data.value)}
-          />
+            onChange={(event) => {
+              setName(event.target.value)
+            }}
+            onOptionSelect={(_, data) => {
+              setName(data.optionText ?? '')
+            }}
+          >
+            {matching.map((suggestion) => (
+              <Option key={suggestion.id} value={String(suggestion.id)} text={suggestion.name}>
+                <span>
+                  {suggestion.name}
+                  <Caption1 className={styles.optionEvents}>Referees {suggestion.events.join(', ')}</Caption1>
+                </span>
+              </Option>
+            ))}
+          </Combobox>
         </Field>
         <Button type="submit" appearance="primary" icon={<AddRegular />} disabled={busy || name.trim() === ''}>
           Add {vocabulary.referee.one}
@@ -107,14 +146,6 @@ function Referees({ eventId }: { eventId: number }) {
           <div key={referee.id} className={styles.row}>
             <span>{referee.name}</span>
             <span>
-              <Tooltip content="Issue a new token" relationship="label">
-                <Button
-                  appearance="subtle"
-                  icon={<KeyResetRegular />}
-                  disabled={busy}
-                  onClick={() => void run(() => api.reissueRefereeToken(eventId, referee.id))}
-                />
-              </Tooltip>
               <Tooltip content={`Remove ${referee.name}`} relationship="label">
                 <Button
                   appearance="subtle"
@@ -123,7 +154,6 @@ function Referees({ eventId }: { eventId: number }) {
                   onClick={() =>
                     void run(async () => {
                       await api.removeReferee(eventId, referee.id)
-                      return null
                     })
                   }
                 />

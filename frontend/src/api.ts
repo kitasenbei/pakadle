@@ -25,12 +25,7 @@ export class ApiError extends Error {
   }
 }
 
-let accessToken: string | null = null
 let onUnauthorized: (() => void) | null = null
-
-export function setAccessToken(token: string | null): void {
-  accessToken = token
-}
 
 export function setUnauthorizedHandler(handler: (() => void) | null): void {
   onUnauthorized = handler
@@ -40,14 +35,11 @@ export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-async function send(path: string, init: RequestInit = {}, token: string | null = accessToken): Promise<Response> {
-  const headers = new Headers(init.headers)
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`)
-  }
-  const response = await fetch(`/api${path}`, { ...init, headers })
+// The session travels as an HttpOnly cookie the browser sends by itself; no token lives in the page.
+async function send(path: string, init: RequestInit = {}): Promise<Response> {
+  const response = await fetch(`/api${path}`, { ...init, credentials: 'same-origin' })
   if (!response.ok) {
-    if (response.status === 401 && token !== null && token === accessToken) {
+    if (response.status === 401 && !path.startsWith('/auth/')) {
       onUnauthorized?.()
     }
     const body = (await response.json().catch(() => null)) as { detail?: string } | null
@@ -56,12 +48,12 @@ async function send(path: string, init: RequestInit = {}, token: string | null =
   return response
 }
 
-async function request<T>(path: string, init: RequestInit = {}, token: string | null = accessToken): Promise<T> {
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
   if (typeof init.body === 'string') {
     headers.set('Content-Type', 'application/json')
   }
-  const response = await send(path, { ...init, headers }, token)
+  const response = await send(path, { ...init, headers })
   return (await response.json()) as T
 }
 
@@ -71,17 +63,51 @@ function json(method: string, body: unknown): RequestInit {
 
 const remove: RequestInit = { method: 'DELETE' }
 
-export interface IssuedToken {
+export interface RefereeSuggestion {
+  id: number
+  name: string
+  events: string[]
+}
+
+export interface TrashedEvent {
+  id: number
+  name: string
+  owner_name: string
+  deleted_at: string
+  deleted_by_name: string | null
+}
+
+export interface TrashedUser {
+  id: number
+  name: string
+  deleted_at: string
+  deleted_by_name: string | null
+}
+
+// A one-time link for choosing a password, for a new account or a reset.
+export interface IssuedSetup {
   user: { id: number; name: string }
-  token: string
+  setup: { code: string; expires_at: string }
+}
+
+export function setupUrl(code: string): string {
+  return `${window.location.origin}/#/setup/${code}`
 }
 
 export const api = {
-  me: (token: string) => request<User & { permissions: string[]; is_owner: boolean }>('/auth/me', {}, token),
-  getMeta: (token: string) => request<Meta>('/meta', {}, token),
+  me: () => request<User & { permissions: string[]; is_owner: boolean; has_password: boolean }>('/auth/me'),
+  getMeta: () => request<Meta>('/meta'),
+  login: (handle: string, password: string, remember: boolean) =>
+    request<unknown>('/auth/login', json('POST', { handle, password, remember })),
+  recover: (key: string, remember: boolean) => request<unknown>('/auth/recover', json('POST', { key, remember })),
+  logout: () => request<unknown>('/auth/logout', { method: 'POST' }),
+  getSetup: (code: string) => request<{ handle: string }>(`/auth/setup/${encodeURIComponent(code)}`),
+  completeSetup: (code: string, password: string) => request<unknown>('/auth/setup', json('POST', { code, password })),
+  changePassword: (password: string, current?: string) =>
+    request<unknown>('/auth/password', json('PUT', { password, current })),
 
   getUsers: () => request<{ users: Person[] }>('/users'),
-  createUser: (data: { name: string; grant?: GrantInput }) => request<IssuedToken>('/users', json('POST', data)),
+  createUser: (data: { name: string; grant?: GrantInput }) => request<IssuedSetup>('/users', json('POST', data)),
   addGrant: (userId: number, data: GrantInput) => request<Grant>(`/users/${userId}/grants`, json('POST', data)),
   removeGrant: (userId: number, grantId: number) => request<unknown>(`/users/${userId}/grants/${grantId}`, remove),
   getPolicies: () => request<{ policies: Policy[] }>('/policies'),
@@ -89,8 +115,16 @@ export const api = {
   updatePolicy: (id: number, data: { name: string; permissions: string[] }) =>
     request<Policy>(`/policies/${id}`, json('PUT', data)),
   deletePolicy: (id: number) => request<unknown>(`/policies/${id}`, remove),
-  reissueToken: (id: number) => request<IssuedToken>(`/users/${id}/token`, { method: 'POST' }),
+  resetPassword: (id: number) => request<IssuedSetup>(`/users/${id}/setup`, { method: 'POST' }),
   deleteUser: (id: number) => request<unknown>(`/users/${id}`, remove),
+
+  // The trash: the main account's alone.
+  getTrashedEvents: () => request<{ events: TrashedEvent[] }>('/events/trash'),
+  getTrashedUsers: () => request<{ users: TrashedUser[] }>('/users/trash'),
+  restoreEvent: (id: number) => request<unknown>(`/events/${id}/restore`, { method: 'POST' }),
+  purgeEvent: (id: number) => request<unknown>(`/events/${id}/forever`, remove),
+  restoreUser: (id: number) => request<unknown>(`/users/${id}/restore`, { method: 'POST' }),
+  purgeUser: (id: number) => request<unknown>(`/users/${id}/forever`, remove),
 
   getEvents: () => request<{ events: EventSummary[] }>('/events'),
   getEvent: (id: number) => request<EventDetails>(`/events/${id}`),
@@ -104,15 +138,11 @@ export const api = {
 
   getReferees: (eventId: number) =>
     request<{ referees: Array<{ id: number; name: string }> }>(`/events/${eventId}/referees`),
+  getRefereeSuggestions: (eventId: number) =>
+    request<{ suggestions: RefereeSuggestion[] }>(`/events/${eventId}/referees/suggestions`),
+  // Adds an existing account by its handle; organizers cannot create accounts.
   addReferee: (eventId: number, name: string) =>
-    request<{ user: { id: number; name: string }; token: string }>(
-      `/events/${eventId}/referees`,
-      json('POST', { name }),
-    ),
-  reissueRefereeToken: (eventId: number, userId: number) =>
-    request<{ user: { id: number; name: string }; token: string }>(`/events/${eventId}/referees/${userId}/token`, {
-      method: 'POST',
-    }),
+    request<{ user: { id: number; name: string } }>(`/events/${eventId}/referees`, json('POST', { name })),
   removeReferee: (eventId: number, userId: number) => request<unknown>(`/events/${eventId}/referees/${userId}`, remove),
 
   getParticipants: (eventId: number) => request<{ participants: Participant[] }>(`/events/${eventId}/participants`),

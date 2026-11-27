@@ -8,6 +8,7 @@ import {
   Checkbox,
   Dropdown,
   Field,
+  InfoLabel,
   Input,
   MessageBar,
   MessageBarBody,
@@ -25,13 +26,15 @@ import {
 } from '@fluentui/react-components'
 import { AddRegular, DeleteRegular, KeyResetRegular } from '@fluentui/react-icons'
 import { type FormEvent, useState } from 'react'
-import { type IssuedToken, api, errorMessage } from '../api'
+import { type IssuedSetup, api, errorMessage } from '../api'
 import { usePolled } from '../hooks/usePolled'
 import { useCan, useSession } from '../session'
 import { settings } from '../settings'
 import type { EventSummary, GrantInput, GrantScope, Person, Policy } from '../types'
 import { vocabulary } from '../vocabulary'
-import { TokenNotice } from './TokenNotice'
+import { ConfirmDialog } from './ConfirmDialog'
+import { SetupNotice } from './SetupNotice'
+import { TrashPanel } from './TrashPanel'
 
 const useStyles = makeStyles({
   content: {
@@ -229,10 +232,11 @@ function PeopleManager({ policies, accounts }: ManagerProps & { accounts: boolea
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [issued, setIssued] = useState<IssuedToken | null>(null)
+  const [issued, setIssued] = useState<IssuedSetup | null>(null)
+  const [resetting, setResetting] = useState<Person | null>(null)
   const scopeLabel = (scope: GrantScope) => meta.scopes.find((candidate) => candidate.id === scope)?.label ?? scope
 
-  const run = async (action: () => Promise<IssuedToken | null>): Promise<boolean> => {
+  const run = async (action: () => Promise<IssuedSetup | null>): Promise<boolean> => {
     setBusy(true)
     setError(null)
     try {
@@ -271,10 +275,31 @@ function PeopleManager({ policies, accounts }: ManagerProps & { accounts: boolea
           <MessageBarBody>{error}</MessageBarBody>
         </MessageBar>
       )}
-      {issued !== null && <TokenNotice issued={issued} />}
+      {issued !== null && <SetupNotice issued={issued} />}
+      <ConfirmDialog
+        open={resetting !== null}
+        title={`Reset ${resetting?.name ?? ''}'s password`}
+        confirmLabel="Reset password"
+        busy={busy}
+        onConfirm={() => {
+          const target = resetting
+          setResetting(null)
+          if (target) {
+            void run(() => api.resetPassword(target.id))
+          }
+        }}
+        onClose={() => setResetting(null)}
+      >
+        {resetting?.name} is signed out everywhere and their password stops working. You get a one-time link to send
+        them, to choose a new one.
+      </ConfirmDialog>
       {accounts && (
         <form className={styles.form} onSubmit={add}>
-          <Field label="Name" required className={styles.grow}>
+          <Field
+            label={{ children: <InfoLabel info={vocabulary.handleHelp}>{vocabulary.handle}</InfoLabel> }}
+            required
+            className={styles.grow}
+          >
             <Input
               value={name}
               maxLength={meta.limits.name_length}
@@ -325,12 +350,12 @@ function PeopleManager({ policies, accounts }: ManagerProps & { accounts: boolea
                   />
                 )}
                 {accounts && (
-                  <Tooltip content="Issue a new token" relationship="label">
+                  <Tooltip content="Reset password" relationship="label">
                     <Button
                       appearance="subtle"
                       icon={<KeyResetRegular />}
                       disabled={busy}
-                      onClick={() => void run(() => api.reissueToken(person.id))}
+                      onClick={() => setResetting(person)}
                     />
                   </Tooltip>
                 )}
@@ -485,12 +510,13 @@ function PolicyManager({ policies, refreshPolicies }: ManagerProps) {
   )
 }
 
-export type AccessSection = 'access' | 'accounts' | 'policies'
+export type AccessSection = 'access' | 'accounts' | 'policies' | 'trash'
 
 const SECTION_LABELS: Record<AccessSection, string> = {
   access: 'Access',
   accounts: 'Accounts',
   policies: vocabulary.policy.Many,
+  trash: 'Trash',
 }
 
 export function AccessManager({ sections }: { sections: AccessSection[] }) {
@@ -516,7 +542,9 @@ export function AccessManager({ sections }: { sections: AccessSection[] }) {
         </MessageBar>
       )}
       {policies.data !== null &&
-        (selected === 'policies' ? (
+        (selected === 'trash' ? (
+          <TrashPanel />
+        ) : selected === 'policies' ? (
           <PolicyManager policies={list} refreshPolicies={policies.refresh} />
         ) : (
           <PeopleManager

@@ -1,5 +1,6 @@
 import { Button, makeStyles, tokens } from '@fluentui/react-components'
 import { ArrowLeftRegular } from '@fluentui/react-icons'
+import { useSession } from '../session'
 import { vocabulary } from '../vocabulary'
 import { AccessManager } from './AccessManager'
 import { SignOutButton } from './SignOutButton'
@@ -37,6 +38,7 @@ export interface OwnerPageProps {
 
 export function OwnerPage({ onBack, onSignOut }: OwnerPageProps) {
   const styles = useStyles()
+  const { user } = useSession()
   return (
     <div className={styles.page}>
       <div className={styles.bar}>
@@ -49,7 +51,7 @@ export function OwnerPage({ onBack, onSignOut }: OwnerPageProps) {
         <SignOutButton onSignOut={onSignOut} />
       </div>
       <div className={styles.panel}>
-        <AccessManager sections={['accounts', 'policies']} />
+        <AccessManager sections={user.is_root ? ['accounts', 'policies', 'trash'] : ['accounts', 'policies']} />
       </div>
     </div>
   )

@@ -46,6 +46,58 @@ export async function call<T>(
   return { status: response.status, body: (await response.json()) as T }
 }
 
+export const PASSWORD = 'correct horse battery staple'
+
+// Uses a one-time setup link the way a person would, choosing PASSWORD, and returns the
+// session it signs them into, which call() can send as a Bearer token.
+export async function activate(app: Hono<AppEnv>, code: string): Promise<string> {
+  const response = await app.request('/api/auth/setup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code, password: PASSWORD }),
+  })
+  assert.equal(response.status, 200, await response.clone().text())
+  const session = /pm_session=([^;]+)/.exec(response.headers.get('set-cookie') ?? '')?.[1]
+  assert.ok(session, 'setting a password signs the person in')
+  return session
+}
+
+interface Setup {
+  user: { id: number; name: string }
+  setup: { code: string; expires_at: string }
+}
+
+export interface Account {
+  user: { id: number; name: string }
+  token: string
+}
+
+// POST /users, then the new person sets their password. Refusals come back unchanged.
+export async function createAccount(
+  app: Hono<AppEnv>,
+  body: unknown,
+  token: string | null = TOKEN,
+): Promise<{ status: number; body: Account }> {
+  const response = await call<Setup>(app, 'POST', '/users', body, token)
+  if (response.status !== 201) {
+    return { status: response.status, body: response.body as unknown as Account }
+  }
+  return { status: 201, body: { user: response.body.user, token: await activate(app, response.body.setup.code) } }
+}
+
+// A new setup link for someone, which signs them out, then used to sign them back in.
+export async function resetAccount(
+  app: Hono<AppEnv>,
+  id: number,
+  token: string | null = TOKEN,
+): Promise<{ status: number; body: Account }> {
+  const response = await call<Setup>(app, 'POST', `/users/${id}/setup`, undefined, token)
+  if (response.status !== 200) {
+    return { status: response.status, body: response.body as unknown as Account }
+  }
+  return { status: 200, body: { user: response.body.user, token: await activate(app, response.body.setup.code) } }
+}
+
 export async function generate(
   app: Hono<AppEnv>,
   format = 'double_elimination',

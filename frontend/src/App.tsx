@@ -14,11 +14,11 @@ import {
 } from '@fluentui/react-components'
 import { AddRegular, ArrowLeftRegular, GavelRegular, PeopleFilled } from '@fluentui/react-icons'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api, setAccessToken, setUnauthorizedHandler } from './api'
+import { api, setUnauthorizedHandler } from './api'
 import { AddParticipantDialog } from './components/AddParticipantDialog'
 import { BackgroundMenu } from './components/BackgroundMenu'
 import { EventsCatalogue } from './components/EventsCatalogue'
-import { LoginScreen } from './components/LoginScreen'
+import { LoginScreen, SetupScreen } from './components/LoginScreen'
 import { OwnerPage } from './components/OwnerPage'
 import { ParticipantsPanel } from './components/ParticipantsPanel'
 import { RefereesDialog } from './components/RefereesDialog'
@@ -33,8 +33,6 @@ import { EventAccessProvider, type Session, SessionProvider, useSession } from '
 import { settings } from './settings'
 import { brandTheme, lightTheme } from './theme'
 import { vocabulary } from './vocabulary'
-
-const TOKEN_KEY = settings.tokenStorageKey
 
 const useStyles = makeStyles({
   root: {
@@ -199,36 +197,15 @@ const useStyles = makeStyles({
   },
 })
 
-function readStoredToken(): { token: string; remember: boolean } | null {
-  try {
-    const remembered = localStorage.getItem(TOKEN_KEY)
-    if (remembered !== null) {
-      return { token: remembered, remember: true }
-    }
-    const session = sessionStorage.getItem(TOKEN_KEY)
-    return session !== null ? { token: session, remember: false } : null
-  } catch {
-    return null
-  }
-}
-
-function storeToken(token: string | null, remember: boolean): void {
-  try {
-    localStorage.removeItem(TOKEN_KEY)
-    sessionStorage.removeItem(TOKEN_KEY)
-    if (token !== null) {
-      const storage = remember ? localStorage : sessionStorage
-      storage.setItem(TOKEN_KEY, token)
-    }
-  } catch {
-    return
-  }
-}
-
-type Route = { page: 'catalogue' } | { page: 'owner' } | { page: 'event'; eventId: number }
+type Route =
+  { page: 'catalogue' } | { page: 'owner' } | { page: 'event'; eventId: number } | { page: 'setup'; code: string }
 
 function readRoute(): Route {
   const hash = window.location.hash
+  const setup = /^#\/setup\/([A-Za-z0-9_-]+)$/.exec(hash)
+  if (setup) {
+    return { page: 'setup', code: setup[1] ?? '' }
+  }
   const match = /^#\/events\/(\d+)$/.exec(hash)
   if (match) {
     return { page: 'event', eventId: Number(match[1]) }
@@ -469,60 +446,60 @@ function SignedIn({ onSignOut }: { onSignOut: () => void }) {
 
 export function App() {
   const styles = useStyles()
-  const [session, setSession] = useState<Session | null>(null)
-  const [checking, setChecking] = useState(() => readStoredToken() !== null)
+  const [route, navigate] = useRoute()
+  const [session, setSession] = useState<Omit<Session, 'refresh'> | null>(null)
+  const [checking, setChecking] = useState(true)
 
-  const signOut = useCallback(() => {
-    setAccessToken(null)
-    storeToken(null, false)
-    setSession(null)
-    setChecking(false)
+  // The session lives in an HttpOnly cookie, so asking the server is the only way to know it.
+  const load = useCallback(async () => {
+    try {
+      const [{ permissions, is_owner: isOwner, has_password: hasPassword, ...user }, meta] = await Promise.all([
+        api.me(),
+        api.getMeta(),
+      ])
+      setSession({ user, permissions, isOwner, hasPassword, meta })
+    } catch {
+      setSession(null)
+    } finally {
+      setChecking(false)
+    }
   }, [])
 
-  const signIn = useCallback(
-    async (token: string, remember: boolean) => {
-      try {
-        const [{ permissions, is_owner: isOwner, ...user }, meta] = await Promise.all([
-          api.me(token),
-          api.getMeta(token),
-        ])
-        setAccessToken(token)
-        storeToken(token, remember)
-        setSession({ user, permissions, isOwner, meta })
-        setChecking(false)
-      } catch {
-        signOut()
-      }
-    },
-    [signOut],
-  )
+  const signOut = useCallback(() => {
+    void api.logout().catch(() => undefined)
+    setSession(null)
+  }, [])
 
   useEffect(() => {
-    setUnauthorizedHandler(signOut)
+    setUnauthorizedHandler(() => setSession(null))
     return () => setUnauthorizedHandler(null)
-  }, [signOut])
+  }, [])
 
   useEffect(() => {
-    const stored = readStoredToken()
-    if (stored !== null) {
-      void signIn(stored.token, stored.remember)
+    void load()
+  }, [load])
+
+  const signedIn = () => {
+    if (route.page === 'setup') {
+      navigate('')
     }
-  }, [signIn])
+    void load()
+  }
 
   return (
     <FluentProvider theme={lightTheme}>
       <Toaster toasterId={TOASTER_ID} />
       <div className={styles.root}>
-        {checking && (
+        {route.page === 'setup' ? (
+          <SetupScreen key={route.code} code={route.code} onSignedIn={signedIn} />
+        ) : checking ? (
           <div className={styles.checking}>
             <Spinner size="large" label="Signing in..." />
           </div>
-        )}
-        {!checking && session === null && (
-          <LoginScreen onAuthenticated={(token, remember) => void signIn(token, remember)} />
-        )}
-        {!checking && session !== null && (
-          <SessionProvider value={session}>
+        ) : session === null ? (
+          <LoginScreen onSignedIn={signedIn} />
+        ) : (
+          <SessionProvider value={{ ...session, refresh: () => void load() }}>
             <SignedIn onSignOut={signOut} />
           </SessionProvider>
         )}

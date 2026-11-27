@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import type { Db } from './db'
 import { AppError } from './errors'
 import { type AppEnv, authenticate } from './http'
+import { passwordRoutes, publicAuthRoutes } from './routes/auth'
 import { eventRoutes } from './routes/events'
 import { matchRoutes } from './routes/matches'
 import { metaRoutes } from './routes/meta'
@@ -10,16 +11,21 @@ import { policyRoutes } from './routes/policies'
 import { stageRoutes } from './routes/stages'
 import { userRoutes } from './routes/users'
 import { globalPermissions, unrestrictedPermissions } from './store/access'
+import { passwordHashOf } from './store/auth'
 import { PERMISSIONS } from './types'
 
 export function createApp(db: Db): Hono<AppEnv> {
   const app = new Hono<AppEnv>().basePath('/api')
 
+  // Registered before the session check, so signing in does not need a session.
+  app.route('/auth', publicAuthRoutes(db))
   app.use('*', authenticate(db))
+  app.route('/auth', passwordRoutes(db))
   app.get('/auth/me', (c) => {
     const user = c.get('user')
     return c.json({
       ...user,
+      has_password: passwordHashOf(db, user.id) !== null,
       permissions: globalPermissions(db, user),
       is_owner: unrestrictedPermissions(db, user).length === PERMISSIONS.length,
     })

@@ -1,8 +1,27 @@
-import { Button, Card, Checkbox, Field, Input, Spinner, makeStyles, tokens } from '@fluentui/react-components'
+import {
+  Body1,
+  Button,
+  Card,
+  Checkbox,
+  Field,
+  Input,
+  type InputProps,
+  Link,
+  MessageBar,
+  MessageBarBody,
+  Spinner,
+  Title3,
+  makeStyles,
+  tokens,
+} from '@fluentui/react-components'
 import { EyeOffRegular, EyeRegular } from '@fluentui/react-icons'
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, type ReactNode, useEffect, useState } from 'react'
 import { ApiError, api, errorMessage } from '../api'
 import background from '../assets/login-background.webp'
+import { vocabulary } from '../vocabulary'
+
+// Matches the server's LIMITS.password_min; the server is what enforces it.
+const PASSWORD_MIN = 10
 
 const useStyles = makeStyles({
   screen: {
@@ -29,7 +48,7 @@ const useStyles = makeStyles({
     flexDirection: 'column',
     gap: tokens.spacingVerticalL,
   },
-  tokenInput: {
+  input: {
     ':autofill': {
       boxShadow: `0 0 0 100px ${tokens.colorNeutralBackground1} inset`,
       WebkitTextFillColor: tokens.colorNeutralForeground1,
@@ -42,83 +61,295 @@ const useStyles = makeStyles({
       caretColor: tokens.colorNeutralForeground1,
     },
   },
+  switch: {
+    alignSelf: 'center',
+  },
   remember: {
     alignSelf: 'flex-start',
     marginLeft: `calc(-1 * ${tokens.spacingHorizontalS})`,
   },
 })
 
-export interface LoginScreenProps {
-  onAuthenticated: (token: string, remember: boolean) => void
+function AuthCard({ children, onSubmit }: { children: ReactNode; onSubmit: (event: FormEvent) => void }) {
+  const styles = useStyles()
+  return (
+    <main className={styles.screen}>
+      <Card className={styles.card}>
+        <form className={styles.form} onSubmit={onSubmit}>
+          {children}
+        </form>
+      </Card>
+    </main>
+  )
 }
 
-export function LoginScreen({ onAuthenticated }: LoginScreenProps) {
+export function SecretInput(props: Omit<InputProps, 'type' | 'contentAfter'> & { label: string }) {
   const styles = useStyles()
-  const [token, setToken] = useState('')
   const [visible, setVisible] = useState(false)
+  const { label, ...input } = props
+  return (
+    <Input
+      {...input}
+      type={visible ? 'text' : 'password'}
+      input={{ className: styles.input }}
+      contentAfter={
+        <Button
+          appearance="transparent"
+          size="small"
+          icon={visible ? <EyeOffRegular /> : <EyeRegular />}
+          aria-label={visible ? `Hide ${label}` : `Show ${label}`}
+          aria-pressed={visible}
+          onClick={() => setVisible((current) => !current)}
+        />
+      }
+    />
+  )
+}
+
+export interface LoginScreenProps {
+  onSignedIn: () => void
+}
+
+export function LoginScreen({ onSignedIn }: LoginScreenProps) {
+  const styles = useStyles()
+  const [recovering, setRecovering] = useState(false)
+  const [handle, setHandle] = useState('')
+  const [secret, setSecret] = useState('')
   const [remember, setRemember] = useState(false)
-  const [checking, setChecking] = useState(false)
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
-    setChecking(true)
+    setBusy(true)
     setError(null)
     try {
-      await api.me(token)
-      onAuthenticated(token, remember)
+      await (recovering ? api.recover(secret, remember) : api.login(handle.trim(), secret, remember))
+      onSignedIn()
     } catch (reason) {
-      setError(reason instanceof ApiError && reason.status === 401 ? 'Incorrect token' : errorMessage(reason))
-      setChecking(false)
+      setError(reason instanceof ApiError ? reason.message : errorMessage(reason))
+      setBusy(false)
     }
   }
 
+  const ready = recovering ? secret !== '' : handle.trim() !== '' && secret !== ''
+
   return (
-    <main className={styles.screen}>
-      <Card className={styles.card}>
-        <form className={styles.form} onSubmit={submit}>
-          <Field label="Access token" validationState={error ? 'error' : 'none'} validationMessage={error}>
+    <AuthCard onSubmit={submit}>
+      {error !== null && (
+        <MessageBar intent="error">
+          <MessageBarBody>{error}</MessageBarBody>
+        </MessageBar>
+      )}
+      {recovering ? (
+        <Field label="Recovery key" hint="The ADMIN_TOKEN setting of the main account">
+          <SecretInput
+            label="recovery key"
+            value={secret}
+            disabled={busy}
+            autoComplete="off"
+            autoFocus
+            onChange={(_, data) => setSecret(data.value)}
+          />
+        </Field>
+      ) : (
+        <>
+          <Field label={vocabulary.handle}>
             <Input
-              type={visible ? 'text' : 'password'}
-              value={token}
-              disabled={checking}
-              autoComplete="off"
+              value={handle}
+              disabled={busy}
+              autoComplete="username"
               autoFocus
-              input={{ className: styles.tokenInput }}
-              contentAfter={
-                <Button
-                  appearance="transparent"
-                  size="small"
-                  icon={visible ? <EyeOffRegular /> : <EyeRegular />}
-                  aria-label={visible ? 'Hide token' : 'Show token'}
-                  aria-pressed={visible}
-                  onClick={() => setVisible((current) => !current)}
-                />
-              }
-              onChange={(_, data) => {
-                setToken(data.value)
-                setError(null)
-              }}
+              input={{ className: styles.input }}
+              onChange={(_, data) => setHandle(data.value)}
             />
           </Field>
-          <Checkbox
-            className={styles.remember}
-            label="Remember me"
-            checked={remember}
-            disabled={checking}
-            onChange={(_, data) => setRemember(data.checked === true)}
-          />
-          <Button
-            type="submit"
-            appearance="primary"
-            size="large"
-            disabled={checking || token === ''}
-            icon={checking ? <Spinner size="tiny" /> : undefined}
-          >
-            Sign in
-          </Button>
-        </form>
-      </Card>
-    </main>
+          <Field label="Password">
+            <SecretInput
+              label="password"
+              value={secret}
+              disabled={busy}
+              autoComplete="current-password"
+              onChange={(_, data) => setSecret(data.value)}
+            />
+          </Field>
+        </>
+      )}
+      <Checkbox
+        className={styles.remember}
+        label="Remember me"
+        checked={remember}
+        disabled={busy}
+        onChange={(_, data) => setRemember(data.checked === true)}
+      />
+      <Button
+        type="submit"
+        appearance="primary"
+        size="large"
+        disabled={busy || !ready}
+        icon={busy ? <Spinner size="tiny" /> : undefined}
+      >
+        Sign in
+      </Button>
+      <Link
+        as="button"
+        type="button"
+        className={styles.switch}
+        onClick={() => {
+          setRecovering((current) => !current)
+          setSecret('')
+          setError(null)
+        }}
+      >
+        {recovering ? 'Sign in with a password' : 'Main account recovery'}
+      </Link>
+    </AuthCard>
+  )
+}
+
+export interface NewPasswordFieldsProps {
+  password: string
+  confirm: string
+  disabled: boolean
+  autoFocus?: boolean
+  onPassword: (value: string) => void
+  onConfirm: (value: string) => void
+}
+
+export function newPasswordProblem(password: string, confirm: string): string | null {
+  if (password.length < PASSWORD_MIN) return `Use at least ${PASSWORD_MIN} characters`
+  if (confirm !== password) return 'The passwords do not match'
+  return null
+}
+
+export function NewPasswordFields({
+  password,
+  confirm,
+  disabled,
+  autoFocus,
+  onPassword,
+  onConfirm,
+}: NewPasswordFieldsProps) {
+  const short = password !== '' && password.length < PASSWORD_MIN
+  const mismatch = confirm !== '' && confirm !== password
+  return (
+    <>
+      <Field
+        label="New password"
+        hint={`At least ${PASSWORD_MIN} characters`}
+        validationState={short ? 'error' : 'none'}
+        validationMessage={short ? `Use at least ${PASSWORD_MIN} characters` : undefined}
+      >
+        <SecretInput
+          label="password"
+          value={password}
+          disabled={disabled}
+          autoComplete="new-password"
+          autoFocus={autoFocus}
+          onChange={(_, data) => onPassword(data.value)}
+        />
+      </Field>
+      <Field
+        label="Repeat it"
+        validationState={mismatch ? 'error' : 'none'}
+        validationMessage={mismatch ? 'The passwords do not match' : undefined}
+      >
+        <SecretInput
+          label="repeated password"
+          value={confirm}
+          disabled={disabled}
+          autoComplete="new-password"
+          onChange={(_, data) => onConfirm(data.value)}
+        />
+      </Field>
+    </>
+  )
+}
+
+export interface SetupScreenProps {
+  code: string
+  onSignedIn: () => void
+}
+
+// Where a one-time password link lands: the person chooses their password and is signed in.
+export function SetupScreen({ code, onSignedIn }: SetupScreenProps) {
+  const [handle, setHandle] = useState<string | null>(null)
+  const [invalid, setInvalid] = useState<string | null>(null)
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    api
+      .getSetup(code)
+      .then((setup) => setHandle(setup.handle))
+      .catch((reason: unknown) => setInvalid(errorMessage(reason)))
+  }, [code])
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      await api.completeSetup(code, password)
+      onSignedIn()
+    } catch (reason) {
+      setError(errorMessage(reason))
+      setBusy(false)
+    }
+  }
+
+  if (invalid !== null) {
+    return (
+      <AuthCard onSubmit={(event) => event.preventDefault()}>
+        <Title3>This link doesn't work</Title3>
+        <Body1>{invalid}. Ask whoever sent it for a new one.</Body1>
+        <Button appearance="primary" onClick={() => (window.location.hash = '#/')}>
+          Go to sign in
+        </Button>
+      </AuthCard>
+    )
+  }
+
+  if (handle === null) {
+    return (
+      <AuthCard onSubmit={(event) => event.preventDefault()}>
+        <Spinner label="Checking the link..." />
+      </AuthCard>
+    )
+  }
+
+  return (
+    <AuthCard onSubmit={submit}>
+      <Title3>Choose a password</Title3>
+      <Body1>
+        For <strong>{handle}</strong>. You'll sign in with this handle and password from now on.
+      </Body1>
+      {/* Lets password managers save the handle with the new password. */}
+      <input type="text" name="username" autoComplete="username" value={handle} readOnly hidden />
+      {error !== null && (
+        <MessageBar intent="error">
+          <MessageBarBody>{error}</MessageBarBody>
+        </MessageBar>
+      )}
+      <NewPasswordFields
+        password={password}
+        confirm={confirm}
+        disabled={busy}
+        autoFocus
+        onPassword={setPassword}
+        onConfirm={setConfirm}
+      />
+      <Button
+        type="submit"
+        appearance="primary"
+        size="large"
+        disabled={busy || newPasswordProblem(password, confirm) !== null}
+        icon={busy ? <Spinner size="tiny" /> : undefined}
+      >
+        Set password and sign in
+      </Button>
+    </AuthCard>
   )
 }

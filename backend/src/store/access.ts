@@ -116,8 +116,9 @@ const GRANT_SELECT = `SELECT g.*, p.name AS policy_name, e.name AS event_name
   JOIN policies p ON p.id = g.policy_id
   LEFT JOIN events e ON e.id = g.event_id`
 
+// Leaves out access to events in the trash; it comes back with the event.
 export function listGrants(db: Db): Grant[] {
-  return db.prepare(`${GRANT_SELECT} ORDER BY g.id`).all().map(toGrant)
+  return db.prepare(`${GRANT_SELECT} WHERE g.event_id IS NULL OR e.deleted_at IS NULL ORDER BY g.id`).all().map(toGrant)
 }
 
 export function getGrant(db: Db, id: number): Grant | null {
@@ -240,7 +241,7 @@ export function listEventReferees(db: Db, eventId: number): Array<{ id: number; 
       `SELECT u.id, u.name FROM grants g
       JOIN users u ON u.id = g.user_id
       JOIN policies p ON p.id = g.policy_id
-      WHERE g.scope = 'event' AND g.event_id = ? AND p.system_key = 'referee'
+      WHERE g.scope = 'event' AND g.event_id = ? AND p.system_key = 'referee' AND u.deleted_at IS NULL
       ORDER BY u.id`,
     )
     .all(eventId)
