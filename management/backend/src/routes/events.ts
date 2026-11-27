@@ -230,7 +230,7 @@ export function eventRoutes(db: Db): Hono<AppEnv> {
     }
     const person = findUserByName(db, data.name)
     if (!person || person.is_root) {
-      throw new AppError(404, `No one has the handle ${data.name}`)
+      throw new AppError(404, `Nobody has the handle ${data.name}`)
     }
     if (listEventReferees(db, event.id).some((referee) => referee.id === person.id)) {
       throw new AppError(409, `${person.name} already referees this event`)

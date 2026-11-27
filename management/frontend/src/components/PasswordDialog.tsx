@@ -77,7 +77,8 @@ export function PasswordDialog({ open, onClose, onChanged }: PasswordDialogProps
                 {!hasPassword && (
                   <MessageBar intent="info">
                     <MessageBarBody>
-                      You signed in with the recovery key. Set a password to sign in as {user.name} from now on.
+                      You signed in with the recovery key. Set a password so you can sign in as {user.name} normally
+                      from now on.
                     </MessageBarBody>
                   </MessageBar>
                 )}

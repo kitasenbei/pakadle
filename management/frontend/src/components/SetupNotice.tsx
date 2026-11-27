@@ -29,7 +29,8 @@ export function SetupNotice({ issued }: { issued: IssuedSetup }) {
       <MessageBarBody>
         <MessageBarTitle>Password link for {issued.user.name}</MessageBarTitle>
         <div className={styles.link}>{url}</div>
-        Send it only to {issued.user.name}. It works once, until {expires}, and can't be shown again.
+        Send this only to {issued.user.name} so they can choose a password. It works once and expires on {expires}, and
+        you won't be able to see it again.
       </MessageBarBody>
       <MessageBarActions>
         <Button icon={<CopyRegular />} onClick={() => void navigator.clipboard.writeText(url)}>
@@ -51,8 +52,8 @@ export function InviteNotice({ created }: { created: CreatedInvite }) {
       <MessageBarBody>
         <MessageBarTitle>Invite link</MessageBarTitle>
         <div className={styles.link}>{url}</div>
-        Send it only to the person you are inviting. They pick their own handle and password. It works once, until{' '}
-        {expires}, and can't be shown again.
+        Send this only to the person you're inviting. It works once and expires on {expires}, and you won't be able to
+        see it again.
       </MessageBarBody>
       <MessageBarActions>
         <Button icon={<CopyRegular />} onClick={() => void navigator.clipboard.writeText(url)}>

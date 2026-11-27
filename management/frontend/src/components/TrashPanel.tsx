@@ -87,8 +87,8 @@ export function TrashPanel() {
   return (
     <div className={styles.content}>
       <Body1 className={styles.detail}>
-        Deleted {vocabulary.event.many} and accounts wait here, hidden from everyone else. Restoring brings them back as
-        they were.
+        Anything deleted ends up here, hidden from everyone but you. Restoring something brings it back exactly as it
+        was.
       </Body1>
       {error !== null && (
         <MessageBar intent="error">
@@ -164,8 +164,8 @@ export function TrashPanel() {
         onClose={() => setPurging(null)}
       >
         {purging?.kind === 'event'
-          ? `It and all of its ${vocabulary.participant.many}, ${vocabulary.stage.many} and ${vocabulary.match.many} are gone for good. This can't be undone.`
-          : `The account and its handle are gone for good, and the handle becomes free for someone else. This can't be undone.`}
+          ? `This permanently deletes it along with all of its ${vocabulary.participant.many}, ${vocabulary.stage.many} and ${vocabulary.match.many}, and it can't be undone.`
+          : `This permanently deletes the account and frees up its handle for someone else, and it can't be undone.`}
       </ConfirmDialog>
     </div>
   )
