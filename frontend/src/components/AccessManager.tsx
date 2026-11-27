@@ -355,7 +355,8 @@ function Invites({ policies, events }: { policies: Policy[]; events: EventSummar
     <div className={styles.invites}>
       <Subtitle2>Invite someone</Subtitle2>
       <Caption1 className={styles.muted}>
-        They open the link and pick their own handle and password. Choose what they can do once they join.
+        Send someone a link to join. They'll pick their own handle and password, and start with the access you choose
+        below.
       </Caption1>
       {error !== null && (
         <MessageBar intent="error">
@@ -383,7 +384,7 @@ function Invites({ policies, events }: { policies: Policy[]; events: EventSummar
           <span className={styles.inviteWhat}>
             <span>{access(invite)}</span>
             <Caption1 className={styles.muted}>
-              {invite.created_by_name ? `Invited by ${invite.created_by_name} · ` : ''}until{' '}
+              {invite.created_by_name ? `Invited by ${invite.created_by_name} · ` : ''}expires{' '}
               {new Date(invite.expires_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
             </Caption1>
           </span>
@@ -465,8 +466,8 @@ function PeopleManager({ policies, accounts }: ManagerProps & { accounts: boolea
         }}
         onClose={() => setResetting(null)}
       >
-        {resetting?.name} is signed out everywhere and their password stops working. You get a one-time link to send
-        them, to choose a new one.
+        {resetting?.name} will be signed out everywhere and their current password will stop working. You'll get a
+        one-time link to send them so they can choose a new one.
       </ConfirmDialog>
       {accounts && <Invites policies={policies} events={eventList} />}
       <RenameDialog

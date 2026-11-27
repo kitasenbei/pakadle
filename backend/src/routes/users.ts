@@ -184,7 +184,10 @@ export function userRoutes(db: Db): Hono<AppEnv> {
   router.post('/:id/setup', issuesTokens, (c) => {
     const user = requireTarget(c)
     if (user.is_root) {
-      throw new AppError(400, 'The main account changes its own password, or signs in with its recovery key')
+      throw new AppError(
+        400,
+        "The main account can't be sent a password link. Change its password with its own Password button instead",
+      )
     }
     const setup = issueSetup(db, user.id)
     return c.json({ user: { id: user.id, name: user.name }, setup: setupJson(setup) })

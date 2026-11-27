@@ -46,7 +46,7 @@ const useStyles = makeStyles({
 })
 
 const OPEN_HELP =
-  "Players register themselves through the link with their Discord account. They're added as participants waiting for your approval: switch on Registered to confirm them. No account is made for them."
+  "Players sign up through this link with their Discord account and show up in your participant list waiting for approval. Switch on Registered for anyone you want to confirm. They don't get a Pakadle Management account."
 
 // Discord sign-ups for one event: open or close them, share the link, cap the number of players.
 export function RegistrationCard({ eventId }: { eventId: number }) {
@@ -79,7 +79,7 @@ export function RegistrationCard({ eventId }: { eventId: number }) {
   const saveLimit = () => {
     const value = limit.trim() === '' ? null : Number(limit)
     if (value !== null && (!Number.isInteger(value) || value < 1)) {
-      notify.error(new Error('The player limit is a whole number of 1 or more'))
+      notify.error(new Error('The player limit needs to be a whole number, 1 or higher'))
       return
     }
     if (value !== (current?.limit ?? null)) change({ limit: value })
@@ -111,7 +111,7 @@ export function RegistrationCard({ eventId }: { eventId: number }) {
                     onClick={() => void navigator.clipboard.writeText(url)}
                   />
                 </Tooltip>
-                <Tooltip content="New link (the current one stops working)" relationship="label">
+                <Tooltip content="Make a new link (the current one will stop working)" relationship="label">
                   <Button
                     appearance="transparent"
                     size="small"
@@ -128,7 +128,7 @@ export function RegistrationCard({ eventId }: { eventId: number }) {
       {current.open && (
         <Field
           label={
-            <InfoLabel info="Registration stops when the event has this many participants, counting the ones you added yourself. Leave empty for no limit.">
+            <InfoLabel info="Registration closes once the event has this many participants, including any you added yourself. Leave it empty if there's no limit.">
               Player limit
             </InfoLabel>
           }

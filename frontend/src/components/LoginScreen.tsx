@@ -144,7 +144,7 @@ export function LoginScreen({ recovering, onSignedIn }: LoginScreenProps) {
         </MessageBar>
       )}
       {recovering ? (
-        <Field label="Recovery key" hint="The ADMIN_TOKEN setting of the main account">
+        <Field label="Recovery key" hint="The ADMIN_TOKEN from the server's settings">
           <SecretInput
             label="recovery key"
             value={secret}
@@ -319,7 +319,8 @@ export function SetupScreen({ code, onSignedIn }: SetupScreenProps) {
     <AuthCard onSubmit={submit}>
       <Title3>Choose a password</Title3>
       <Body1>
-        For <strong>{handle}</strong>. You'll sign in with this handle and password from now on.
+        This is for <strong>{handle}</strong>. From now on, you'll sign in with that handle and the password you choose
+        here.
       </Body1>
       {/* Lets password managers save the handle with the new password. */}
       <input type="text" name="username" autoComplete="username" value={handle} readOnly hidden />
@@ -410,15 +411,18 @@ export function JoinScreen({ code, onSignedIn }: JoinScreenProps) {
     <AuthCard onSubmit={submit}>
       <Title3>Join Pakadle Management</Title3>
       <Body1>
-        {invitedBy ? `${invitedBy} invited you. ` : ''}Pick the handle you'll be known by and sign in with, and a
-        password.
+        {invitedBy ? `${invitedBy} invited you. ` : ''}Choose the handle you'll go by here, and a password to sign in
+        with.
       </Body1>
       {error !== null && (
         <MessageBar intent="error">
           <MessageBarBody>{error}</MessageBarBody>
         </MessageBar>
       )}
-      <Field label={vocabulary.handle} hint="Unique, in any letter case. Organizers add you to events by it.">
+      <Field
+        label={vocabulary.handle}
+        hint="It's how organizers will find you and add you to events, so it needs to be one nobody else is using."
+      >
         <Input
           value={handle}
           disabled={busy}

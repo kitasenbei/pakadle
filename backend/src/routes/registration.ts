@@ -47,7 +47,7 @@ export function registrationRoutes(db: Db, options: RegistrationOptions): Hono<A
     deleteCookie(c, STATE_COOKIE, { path: COOKIE_PATH, secure: true })
     const returned = c.req.query('state') ?? ''
     if (!state || !code || !sameText(state, returned)) {
-      throw new AppError(400, 'This sign-in did not start here. Open the registration link again')
+      throw new AppError(400, "This sign-up didn't start in this browser. Open the registration link and try again")
     }
     if (c.req.query('error') || !c.req.query('code')) {
       return c.redirect(page(code, 'cancelled'))
@@ -110,7 +110,7 @@ export function registrationRoutes(db: Db, options: RegistrationOptions): Hono<A
   router.get('/:code', (c) => {
     const registration = findRegistrationByCode(db, c.req.param('code'))
     if (!registration) {
-      throw new AppError(404, 'This registration link does not work')
+      throw new AppError(404, "This registration link isn't valid")
     }
     return c.json({
       event_name: registration.event_name,

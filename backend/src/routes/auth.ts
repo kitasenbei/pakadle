@@ -115,7 +115,7 @@ export function publicAuthRoutes(db: Db): Hono<AppEnv> {
     const userId = setupUserId(db, c.req.param('code'))
     const user = userId === null ? null : getUser(db, userId)
     if (!user) {
-      throw new AppError(404, 'This setup link has expired or was already used')
+      throw new AppError(404, 'This link has expired or has already been used')
     }
     return c.json({ handle: user.name })
   })
@@ -124,7 +124,7 @@ export function publicAuthRoutes(db: Db): Hono<AppEnv> {
     const data = await parseBody(c, setupSchema)
     const userId = setupUserId(db, data.code)
     if (userId === null || !getUser(db, userId)) {
-      throw new AppError(404, 'This setup link has expired or was already used')
+      throw new AppError(404, 'This link has expired or has already been used')
     }
     transaction(db, () => {
       setPassword(db, userId, data.password)
@@ -137,7 +137,7 @@ export function publicAuthRoutes(db: Db): Hono<AppEnv> {
   router.get('/invites/:code', (c) => {
     const invite = findPendingInviteByCode(db, c.req.param('code'))
     if (!invite) {
-      throw new AppError(404, 'This invite has expired or was already used')
+      throw new AppError(404, 'This invite has expired or has already been used')
     }
     return c.json({ invited_by: invite.created_by_name, expires_at: invite.expires_at })
   })
@@ -148,7 +148,7 @@ export function publicAuthRoutes(db: Db): Hono<AppEnv> {
     const data = await parseBody(c, joinSchema)
     const invite = findPendingInviteByCode(db, data.code)
     if (!invite) {
-      throw new AppError(404, 'This invite has expired or was already used')
+      throw new AppError(404, 'This invite has expired or has already been used')
     }
     if (isHandleTaken(db, data.handle)) {
       throw new AppError(409, `The handle ${data.handle} is taken`)
@@ -207,7 +207,7 @@ export function passwordRoutes(db: Db): Hono<AppEnv> {
     const user = c.get('user')
     const stored = passwordHashOf(db, user.id)
     if (stored !== null && !verifyPassword(data.current ?? '', stored)) {
-      throw new AppError(403, 'Your current password is wrong')
+      throw new AppError(403, "That's not your current password")
     }
     // Everyone else signed in as you is signed out; this session stays.
     transaction(db, () => {

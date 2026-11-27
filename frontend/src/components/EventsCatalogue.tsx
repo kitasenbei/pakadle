@@ -340,9 +340,11 @@ export function EventsCatalogue({ onOpen, onOwner, onSignOut }: EventsCatalogueP
       >
         <MessageBar intent="warning" layout="multiline">
           <MessageBarBody>
-            <strong>{lastDeleting?.name}</strong> moves to the trash with all of its {vocabulary.participant.many},{' '}
-            {vocabulary.stage.many} and {vocabulary.match.many}.{' '}
-            {user.is_root ? 'You can restore it from the Trash on the Owner page.' : 'Only the owner can restore it.'}
+            <strong>{lastDeleting?.name}</strong> and all of its {vocabulary.participant.many}, {vocabulary.stage.many}{' '}
+            and {vocabulary.match.many} will move to the trash,{' '}
+            {user.is_root
+              ? 'and you can bring it back from the Trash on the Owner page.'
+              : 'where only the owner can bring it back.'}
           </MessageBarBody>
         </MessageBar>
       </ConfirmDialog>
