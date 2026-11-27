@@ -13,7 +13,7 @@ import {
   tokens,
 } from '@fluentui/react-components'
 import { AddRegular, ArrowLeftRegular, GavelRegular, PeopleFilled } from '@fluentui/react-icons'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, setAccessToken, setUnauthorizedHandler } from './api'
 import { AddParticipantDialog } from './components/AddParticipantDialog'
 import { BackgroundMenu } from './components/BackgroundMenu'
@@ -30,7 +30,7 @@ import { useEventBackground } from './hooks/useEventBackground'
 import { usePolled } from './hooks/usePolled'
 import { EventAccessProvider, type Session, SessionProvider, useSession } from './session'
 import { settings } from './settings'
-import { lightTheme } from './theme'
+import { brandTheme, lightTheme } from './theme'
 import { vocabulary } from './vocabulary'
 
 const TOKEN_KEY = settings.tokenStorageKey
@@ -46,16 +46,6 @@ const useStyles = makeStyles({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  backdrop: {
-    position: 'fixed',
-    inset: 0,
-    zIndex: 0,
-    backgroundSize: 'cover',
-    backgroundPosition: 'center',
-    backgroundRepeat: 'no-repeat',
-    opacity: settings.backdrop.opacity,
-    pointerEvents: 'none',
-  },
   shell: {
     position: 'relative',
     isolation: 'isolate',
@@ -69,6 +59,28 @@ const useStyles = makeStyles({
   shellOnBackdrop: {
     '--connector-stroke': tokens.colorNeutralStrokeAccessible,
     '--connector-filter': 'drop-shadow(0 0 1px rgba(255, 255, 255, 0.9)) drop-shadow(0 0 2px rgba(255, 255, 255, 0.8))',
+  },
+  // Subtle buttons and text sitting directly on the event color turn white.
+  onColor: {
+    color: tokens.colorNeutralForeground1,
+    '--colorNeutralForeground1': '#ffffff',
+    '--colorNeutralForeground2': '#ffffff',
+    '--colorNeutralForeground2Hover': '#ffffff',
+    '--colorNeutralForeground2Pressed': '#ffffff',
+    '--colorNeutralForeground2BrandHover': '#ffffff',
+    '--colorNeutralForeground2BrandPressed': '#ffffff',
+    '--colorNeutralForegroundDisabled': 'rgba(255, 255, 255, 0.5)',
+    '--colorSubtleBackgroundHover': 'rgba(255, 255, 255, 0.16)',
+    '--colorSubtleBackgroundPressed': 'rgba(255, 255, 255, 0.24)',
+  },
+  // Primary buttons on the event color would vanish into it, so they turn white with colored text.
+  inverted: {
+    '--colorBrandBackground': tokens.colorNeutralBackground1,
+    '--colorBrandBackgroundHover': tokens.colorBrandBackground2,
+    '--colorBrandBackgroundPressed': tokens.colorBrandBackground2Pressed,
+    '--colorBrandBackgroundSelected': tokens.colorBrandBackground2Pressed,
+    '--colorNeutralForegroundOnBrand': tokens.colorBrandForeground1,
+    '--colorNeutralStrokeOnBrand2': tokens.colorNeutralStroke2,
   },
   tabs: {
     position: 'relative',
@@ -119,7 +131,7 @@ const useStyles = makeStyles({
     lineHeight: tokens.lineHeightBase300,
     cursor: 'pointer',
     ':hover': {
-      backgroundColor: tokens.colorNeutralBackground3Hover,
+      backgroundColor: tokens.colorSubtleBackgroundHover,
       color: tokens.colorNeutralForeground1,
     },
     ':focus-visible': {
@@ -127,32 +139,15 @@ const useStyles = makeStyles({
       outlineOffset: '-2px',
     },
   },
-  outlinedText: {
-    color: tokens.colorNeutralForeground1,
-    textShadow: [
-      '-1px 0 0 rgba(255, 255, 255, 0.65)',
-      '1px 0 0 rgba(255, 255, 255, 0.65)',
-      '0 -1px 0 rgba(255, 255, 255, 0.65)',
-      '0 1px 0 rgba(255, 255, 255, 0.65)',
-      '0 0 3px rgba(255, 255, 255, 0.9)',
-    ].join(', '),
-  },
-  outlinedIcons: {
-    '& svg': {
-      filter:
-        'drop-shadow(0 0 1px rgba(255, 255, 255, 0.9)) drop-shadow(0 0 1px rgba(255, 255, 255, 0.9)) drop-shadow(0 0 3px rgba(255, 255, 255, 0.8))',
-    },
-  },
   sheetTabSelected: {
-    backgroundColor: tokens.colorNeutralBackgroundAlpha,
-    backdropFilter: `blur(${settings.backdrop.blur})`,
+    backgroundColor: tokens.colorNeutralBackground1,
     border: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke2}`,
     borderTopStyle: 'none',
     boxShadow: `inset 0 calc(-1 * ${tokens.strokeWidthThick}) 0 ${tokens.colorBrandStroke1}`,
     color: tokens.colorBrandForeground1,
     fontWeight: tokens.fontWeightSemibold,
     ':hover': {
-      backgroundColor: tokens.colorNeutralBackgroundAlpha,
+      backgroundColor: tokens.colorNeutralBackground1,
       color: tokens.colorBrandForeground1,
     },
   },
@@ -275,6 +270,9 @@ function Workspace({ eventId, onBack, onSignOut }: WorkspaceProps) {
   const participantList = participants.data?.participants ?? []
   const stageList = stages.data?.stages ?? []
   const stage = stageList.find((candidate) => candidate.id === stageId) ?? stageList[0] ?? null
+  const eventColor = settings.eventColors[event.data?.color ?? '']?.hex ?? null
+  const theme = useMemo(() => (eventColor === null ? lightTheme : brandTheme(eventColor)), [eventColor])
+  const onColor = eventColor !== null
   const backgroundUrl = useEventBackground(
     eventId,
     event.data?.background_updated_at ?? null,
@@ -316,123 +314,120 @@ function Workspace({ eventId, onBack, onSignOut }: WorkspaceProps) {
 
   return (
     <EventAccessProvider value={event.data.permissions}>
-      <div className={mergeClasses(styles.shell, onBackdrop && styles.shellOnBackdrop)}>
-        {onBackdrop && (
-          <div className={styles.backdrop} style={{ backgroundImage: `url(${backgroundUrl})` }} aria-hidden />
-        )}
-        <div className={styles.tabs}>
-          <div className={mergeClasses(styles.navigation, onBackdrop && styles.outlinedIcons)}>
-            <Button
-              appearance="subtle"
-              icon={<ArrowLeftRegular />}
-              aria-label={participantsOpen ? `Back to ${vocabulary.stage.many}` : `All ${vocabulary.event.many}`}
-              onClick={participantsOpen ? () => setParticipantsOpen(false) : onBack}
-            />
-            <Text weight="semibold" className={mergeClasses(styles.eventName, onBackdrop && styles.outlinedText)}>
-              {event.data.name}
-            </Text>
-            {can('events.edit') && (
-              <BackgroundMenu eventId={eventId} hasBackground={event.data.has_background} onChanged={event.refresh} />
-            )}
-          </div>
-          <div className={styles.actions}>
-            <div className={styles.joined}>
-              <ToggleButton
-                className={can('participants.manage') ? styles.joinedStart : undefined}
-                appearance="primary"
-                icon={<PeopleFilled />}
-                checked={participantsOpen}
-                onClick={() => setParticipantsOpen((open) => !open)}
-              >
-                {vocabulary.participant.Many}
-              </ToggleButton>
-              {can('participants.manage') && (
-                <Tooltip content={`Add ${vocabulary.participant.many}`} relationship="label">
-                  <Button
-                    className={styles.joinedEnd}
-                    appearance="primary"
-                    icon={<AddRegular />}
-                    onClick={() => setAddingParticipants(true)}
-                  />
-                </Tooltip>
+      <FluentProvider theme={theme}>
+        <div
+          className={mergeClasses(styles.shell, onBackdrop && styles.shellOnBackdrop)}
+          style={{
+            ...(onColor && { backgroundColor: eventColor }),
+            ...(onBackdrop && { '--workspace-image': `url(${backgroundUrl})` }),
+          }}
+        >
+          <div className={styles.tabs}>
+            <div className={mergeClasses(styles.navigation, onColor && styles.onColor)}>
+              <Button
+                appearance="subtle"
+                icon={<ArrowLeftRegular />}
+                aria-label={participantsOpen ? `Back to ${vocabulary.stage.many}` : `All ${vocabulary.event.many}`}
+                onClick={participantsOpen ? () => setParticipantsOpen(false) : onBack}
+              />
+              <Text weight="semibold" className={styles.eventName}>
+                {event.data.name}
+              </Text>
+              {can('events.edit') && (
+                <BackgroundMenu eventId={eventId} hasBackground={event.data.has_background} onChanged={event.refresh} />
               )}
             </div>
-            {can('referees.manage') && (
-              <Tooltip content={vocabulary.referee.Many} relationship="label">
-                <Button icon={<GavelRegular />} onClick={() => setRefereesOpen(true)} />
-              </Tooltip>
-            )}
-            <SignOutButton onSignOut={onSignOut} />
-          </div>
-        </div>
-        <div className={styles.content}>
-          {participantsOpen ? (
-            <ParticipantsPanel participants={participantList} onChanged={participants.refresh} />
-          ) : (
-            <StagePage
-              eventId={eventId}
-              stages={stages}
-              stage={stage}
-              tabSlot={tabSlot}
-              tabEndSlot={tabEndSlot}
-              participants={participantList}
-              onNewStage={() => setAddingStage(true)}
-              onAddParticipants={() => setAddingParticipants(true)}
-            />
-          )}
-        </div>
-        <div className={styles.sheetRow}>
-          <span ref={setTabSlot} className={mergeClasses(styles.sheetRowActions, onBackdrop && styles.outlinedIcons)} />
-          <div role="tablist" aria-label={vocabulary.stage.Many} className={styles.sheetTabs}>
-            {stageList.map((tab) => {
-              const selected = !participantsOpen && tab.id === stage?.id
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  className={mergeClasses(
-                    styles.sheetTab,
-                    onBackdrop && !selected && styles.outlinedText,
-                    selected && styles.sheetTabSelected,
-                  )}
-                  onClick={() => {
-                    setStageId(tab.id)
-                    setParticipantsOpen(false)
-                  }}
+            <div className={mergeClasses(styles.actions, onColor && styles.inverted)}>
+              <div className={styles.joined}>
+                <ToggleButton
+                  className={can('participants.manage') ? styles.joinedStart : undefined}
+                  appearance="primary"
+                  icon={<PeopleFilled />}
+                  checked={participantsOpen}
+                  onClick={() => setParticipantsOpen((open) => !open)}
                 >
-                  {tab.name}
-                </button>
-              )
-            })}
+                  {vocabulary.participant.Many}
+                </ToggleButton>
+                {can('participants.manage') && (
+                  <Tooltip content={`Add ${vocabulary.participant.many}`} relationship="label">
+                    <Button
+                      className={styles.joinedEnd}
+                      appearance="primary"
+                      icon={<AddRegular />}
+                      onClick={() => setAddingParticipants(true)}
+                    />
+                  </Tooltip>
+                )}
+              </div>
+              {can('referees.manage') && (
+                <Tooltip content={vocabulary.referee.Many} relationship="label">
+                  <Button icon={<GavelRegular />} onClick={() => setRefereesOpen(true)} />
+                </Tooltip>
+              )}
+              <SignOutButton onSignOut={onSignOut} />
+            </div>
           </div>
-          {stageList.length > 0 && can('stages.manage') && (
-            <span className={mergeClasses(styles.sheetRowActions, onBackdrop && styles.outlinedIcons)}>
-              <Tooltip content={`New ${vocabulary.stage.one}`} relationship="label">
-                <Button appearance="subtle" size="small" icon={<AddRegular />} onClick={() => setAddingStage(true)} />
-              </Tooltip>
-            </span>
-          )}
-          <span
-            ref={setTabEndSlot}
-            className={mergeClasses(
-              styles.sheetRowActions,
-              styles.sheetRowEnd,
-              onBackdrop && styles.outlinedIcons,
-              onBackdrop && styles.outlinedText,
+          <div className={styles.content}>
+            {participantsOpen ? (
+              <ParticipantsPanel participants={participantList} onChanged={participants.refresh} />
+            ) : (
+              <StagePage
+                eventId={eventId}
+                stages={stages}
+                stage={stage}
+                tabSlot={tabSlot}
+                tabEndSlot={tabEndSlot}
+                participants={participantList}
+                onNewStage={() => setAddingStage(true)}
+                onAddParticipants={() => setAddingParticipants(true)}
+              />
             )}
+          </div>
+          <div className={styles.sheetRow}>
+            <span ref={setTabSlot} className={mergeClasses(styles.sheetRowActions, onColor && styles.onColor)} />
+            <div
+              role="tablist"
+              aria-label={vocabulary.stage.Many}
+              className={mergeClasses(styles.sheetTabs, onColor && styles.onColor)}
+            >
+              {stageList.map((tab) => {
+                const selected = !participantsOpen && tab.id === stage?.id
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    className={mergeClasses(styles.sheetTab, selected && styles.sheetTabSelected)}
+                    onClick={() => {
+                      setStageId(tab.id)
+                      setParticipantsOpen(false)
+                    }}
+                  >
+                    {tab.name}
+                  </button>
+                )
+              })}
+            </div>
+            {stageList.length > 0 && can('stages.manage') && (
+              <span className={mergeClasses(styles.sheetRowActions, onColor && styles.onColor)}>
+                <Tooltip content={`New ${vocabulary.stage.one}`} relationship="label">
+                  <Button appearance="subtle" size="small" icon={<AddRegular />} onClick={() => setAddingStage(true)} />
+                </Tooltip>
+              </span>
+            )}
+            <span ref={setTabEndSlot} className={mergeClasses(styles.sheetRowActions, styles.sheetRowEnd)} />
+          </div>
+          <AddParticipantDialog
+            open={addingParticipants}
+            eventId={eventId}
+            onAdded={participants.refresh}
+            onClose={() => setAddingParticipants(false)}
           />
+          <NewStageDialog open={addingStage} onCreate={createStage} onClose={() => setAddingStage(false)} />
+          <RefereesDialog open={refereesOpen} eventId={eventId} onClose={() => setRefereesOpen(false)} />
         </div>
-        <AddParticipantDialog
-          open={addingParticipants}
-          eventId={eventId}
-          onAdded={participants.refresh}
-          onClose={() => setAddingParticipants(false)}
-        />
-        <NewStageDialog open={addingStage} onCreate={createStage} onClose={() => setAddingStage(false)} />
-        <RefereesDialog open={refereesOpen} eventId={eventId} onClose={() => setRefereesOpen(false)} />
-      </div>
+      </FluentProvider>
     </EventAccessProvider>
   )
 }

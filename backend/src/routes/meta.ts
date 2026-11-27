@@ -5,6 +5,7 @@ import type { AppEnv } from '../http'
 import { LIMITS } from '../limits'
 import { grantablePermissions } from '../store/access'
 import {
+  EVENT_COLORS,
   FINISHED_STATUSES,
   GLOBAL_PERMISSIONS,
   GRANT_SCOPES,
@@ -22,7 +23,7 @@ const PLACEMENT_LABELS: Record<(typeof PLACEMENTS)[number], string> = {
 const PERMISSION_LABELS: Record<Permission, string> = {
   'events.create': 'Create events',
   'events.view': 'View',
-  'events.edit': 'Edit name, description and background',
+  'events.edit': 'Edit name, description, color and background',
   'events.delete': 'Delete',
   'participants.manage': 'Manage participants',
   'stages.manage': 'Manage stages and matches',
@@ -53,6 +54,7 @@ export function metaRoutes(db: Db): Hono<AppEnv> {
         global: GLOBAL_PERMISSIONS.includes(id),
       })),
       scopes: GRANT_SCOPES.map((id) => ({ id, label: SCOPE_LABELS[id] })),
+      colors: EVENT_COLORS,
       limits: LIMITS,
     }),
   )

@@ -12,12 +12,16 @@ import {
   MessageBarBody,
   Spinner,
   Textarea,
+  Tooltip,
   makeStyles,
+  mergeClasses,
   tokens,
 } from '@fluentui/react-components'
+import { CheckmarkFilled } from '@fluentui/react-icons'
 import { type FormEvent, useState } from 'react'
 import { errorMessage } from '../api'
 import { useSession } from '../session'
+import { settings } from '../settings'
 import { vocabulary } from '../vocabulary'
 import type { EventInput, EventSummary } from '../types'
 
@@ -27,7 +31,87 @@ const useStyles = makeStyles({
     flexDirection: 'column',
     gap: tokens.spacingVerticalM,
   },
+  swatches: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: tokens.spacingHorizontalS,
+    // Room for the selection ring, which the dialog would otherwise clip.
+    padding: '4px',
+  },
+  swatch: {
+    width: '32px',
+    height: '32px',
+    padding: 0,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: tokens.borderRadiusCircular,
+    border: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke1}`,
+    color: '#ffffff',
+    fontSize: '16px',
+    cursor: 'pointer',
+    ':focus-visible': {
+      outline: `${tokens.strokeWidthThick} solid ${tokens.colorStrokeFocus2}`,
+      outlineOffset: '2px',
+    },
+    ':disabled': {
+      cursor: 'default',
+      opacity: 0.5,
+    },
+  },
+  swatchWhite: {
+    backgroundColor: '#ffffff',
+    color: tokens.colorNeutralForeground1,
+  },
+  swatchSelected: {
+    boxShadow: `0 0 0 2px ${tokens.colorNeutralBackground1}, 0 0 0 4px ${tokens.colorNeutralForeground1}`,
+  },
 })
+
+interface ColorPickerProps {
+  value: string | null
+  disabled: boolean
+  onChange: (value: string | null) => void
+}
+
+function ColorPicker({ value, disabled, onChange }: ColorPickerProps) {
+  const styles = useStyles()
+  const { colors } = useSession().meta
+  const options = [
+    { id: null, label: 'White', hex: null },
+    ...colors.flatMap((id) => {
+      const color = settings.eventColors[id]
+      return color ? [{ id, label: color.label, hex: color.hex }] : []
+    }),
+  ]
+
+  return (
+    <div role="radiogroup" aria-label="Color" className={styles.swatches}>
+      {options.map((option) => {
+        const selected = option.id === value
+        return (
+          <Tooltip key={option.id ?? 'white'} content={option.label} relationship="label">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              disabled={disabled}
+              className={mergeClasses(
+                styles.swatch,
+                option.hex === null && styles.swatchWhite,
+                selected && styles.swatchSelected,
+              )}
+              style={option.hex === null ? undefined : { backgroundColor: option.hex }}
+              onClick={() => onChange(option.id)}
+            >
+              {selected && <CheckmarkFilled />}
+            </button>
+          </Tooltip>
+        )
+      })}
+    </div>
+  )
+}
 
 export type EventDialogTarget = { mode: 'create' } | { mode: 'edit'; event: EventSummary }
 
@@ -45,6 +129,7 @@ function EventForm({ target, saving, onSavingChange, onSubmit, onClose }: EventF
   const existing = target.mode === 'edit' ? target.event : null
   const [name, setName] = useState(existing?.name ?? '')
   const [description, setDescription] = useState(existing?.description ?? '')
+  const [color, setColor] = useState<string | null>(existing?.color ?? null)
   const [error, setError] = useState<string | null>(null)
 
   const submit = async (event: FormEvent) => {
@@ -55,6 +140,7 @@ function EventForm({ target, saving, onSavingChange, onSubmit, onClose }: EventF
       await onSubmit(target, {
         name: name.trim(),
         description: description.trim() === '' ? null : description.trim(),
+        color,
       })
       onSavingChange(false)
       onClose()
@@ -92,6 +178,9 @@ function EventForm({ target, saving, onSavingChange, onSubmit, onClose }: EventF
                 disabled={saving}
                 onChange={(_, data) => setDescription(data.value)}
               />
+            </Field>
+            <Field label="Color">
+              <ColorPicker value={color} disabled={saving} onChange={setColor} />
             </Field>
           </div>
         </DialogContent>

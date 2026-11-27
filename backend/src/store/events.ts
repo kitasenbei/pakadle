@@ -1,7 +1,7 @@
 import { type Db, NOW, type Row, updateRow } from '../db'
-import type { Event, EventSummary } from '../types'
+import type { Event, EventColor, EventSummary } from '../types'
 
-const COLUMNS = `e.id, e.owner_id, e.name, e.description, e.created_at,
+const COLUMNS = `e.id, e.owner_id, e.name, e.description, e.color, e.created_at,
   e.background IS NOT NULL AS has_background, e.background_updated_at`
 
 function toEvent<T extends Event>(row: Row): T {
@@ -30,14 +30,21 @@ export function getEvent(db: Db, id: number): Event | null {
   return row ? toEvent<Event>(row) : null
 }
 
-export function insertEvent(db: Db, event: { owner_id: number; name: string; description?: string | null }): Event {
+export function insertEvent(
+  db: Db,
+  event: { owner_id: number; name: string; description?: string | null; color?: EventColor | null },
+): Event {
   const result = db
-    .prepare('INSERT INTO events (owner_id, name, description) VALUES (?, ?, ?)')
-    .run(event.owner_id, event.name, event.description ?? null)
+    .prepare('INSERT INTO events (owner_id, name, description, color) VALUES (?, ?, ?, ?)')
+    .run(event.owner_id, event.name, event.description ?? null, event.color ?? null)
   return getEvent(db, Number(result.lastInsertRowid)) as Event
 }
 
-export function updateEvent(db: Db, id: number, fields: { name?: string; description?: string | null }): void {
+export function updateEvent(
+  db: Db,
+  id: number,
+  fields: { name?: string; description?: string | null; color?: EventColor | null },
+): void {
   updateRow(db, 'events', id, { ...fields })
 }
 

@@ -30,6 +30,7 @@ export interface Meta {
   statuses: Array<{ id: MatchStatus; finished: boolean }>
   permissions: Array<{ id: string; label: string; global: boolean }>
   scopes: Array<{ id: GrantScope; label: string }>
+  colors: string[]
   limits: {
     name_length: number
     description_length: number
@@ -47,6 +48,7 @@ export interface EventDetails {
   owner_id: number
   name: string
   description: string | null
+  color: string | null
   has_background: boolean
   background_updated_at: string | null
   created_at: string
@@ -91,6 +93,7 @@ export interface Person extends User {
 export interface EventInput {
   name: string
   description: string | null
+  color: string | null
 }
 
 export interface Participant {

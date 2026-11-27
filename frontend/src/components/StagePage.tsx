@@ -54,6 +54,31 @@ const useStyles = makeStyles({
     fontSize: '48px',
     color: tokens.colorBrandForeground1,
   },
+  // Sits on the event color, so it is solid white with the accent color, like the header buttons.
+  tabAction: {
+    backgroundColor: tokens.colorNeutralBackground1,
+    border: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke2}`,
+    color: tokens.colorBrandForeground1,
+    '& .fui-Button__icon': {
+      color: tokens.colorBrandForeground1,
+    },
+    ':hover': {
+      backgroundColor: tokens.colorBrandBackground2,
+      border: `${tokens.strokeWidthThin} solid ${tokens.colorBrandStroke2}`,
+      color: tokens.colorBrandForeground2Hover,
+      '& .fui-Button__icon': {
+        color: tokens.colorBrandForeground2Hover,
+      },
+    },
+    ':hover:active': {
+      backgroundColor: tokens.colorBrandBackground2Pressed,
+      border: `${tokens.strokeWidthThin} solid ${tokens.colorBrandStroke2}`,
+      color: tokens.colorBrandForeground2Pressed,
+      '& .fui-Button__icon': {
+        color: tokens.colorBrandForeground2Pressed,
+      },
+    },
+  },
 })
 
 export interface StagePageProps {
@@ -138,6 +163,7 @@ export function StagePage({
   const addMatch = (target: Stage, appearance: 'subtle' | 'primary') => (
     <Button
       appearance={appearance}
+      className={appearance === 'subtle' && canAddMatch ? styles.tabAction : undefined}
       size={appearance === 'subtle' ? 'small' : 'medium'}
       icon={<AddRegular />}
       disabled={!canAddMatch}

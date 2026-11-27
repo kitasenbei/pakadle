@@ -26,13 +26,14 @@ import {
 import { insertParticipant, listParticipants } from '../store/participants'
 import { deleteAllStages, insertStage, listStageSummaries } from '../store/stages'
 import { countEventsOwnedBy, deleteUser, getUser, insertUser, newToken, setUserToken } from '../store/users'
-import { type Event, NON_DELEGABLE_PERMISSIONS, PLACEMENTS, type User } from '../types'
+import { EVENT_COLORS, type Event, NON_DELEGABLE_PERMISSIONS, PLACEMENTS, type User } from '../types'
 import { participantCreateSchema } from './participants'
 import { stageSchema } from './stages'
 
 const eventCreateSchema = z.object({
   name: z.string().trim().min(1).max(LIMITS.name_length),
   description: z.string().trim().max(LIMITS.description_length).nullable().optional(),
+  color: z.enum(EVENT_COLORS).nullable().optional(),
 })
 
 const eventUpdateSchema = eventCreateSchema.partial()

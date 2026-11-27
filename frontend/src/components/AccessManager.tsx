@@ -306,9 +306,10 @@ function PeopleManager({ policies, accounts }: ManagerProps & { accounts: boolea
                   size="small"
                   appearance={person.is_root ? 'brand' : 'filled'}
                   dismissible={!accounts && can('people.manage') && !person.is_root}
-                  secondaryText={entry.scope === 'event' ? (entry.event_name ?? '') : scopeLabel(entry.scope)}
                 >
-                  {entry.policy_name}
+                  {[entry.policy_name, entry.scope === 'event' ? entry.event_name : scopeLabel(entry.scope)]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </Tag>
               ))}
             </TagGroup>

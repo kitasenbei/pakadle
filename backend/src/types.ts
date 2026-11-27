@@ -52,6 +52,10 @@ export interface Grant {
 }
 
 export const PLACEMENTS = ['entry_order', 'random'] as const
+
+// An event's accent color. null on an event means the plain white look.
+export const EVENT_COLORS = ['red', 'orange', 'green', 'teal', 'blue', 'indigo', 'purple', 'pink'] as const
+export type EventColor = (typeof EVENT_COLORS)[number]
 export type Placement = (typeof PLACEMENTS)[number]
 
 export interface User {
@@ -67,6 +71,7 @@ export interface Event {
   owner_id: number
   name: string
   description: string | null
+  color: EventColor | null
   has_background: boolean
   background_updated_at: string | null
   created_at: string

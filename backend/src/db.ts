@@ -125,7 +125,11 @@ function baseline(db: Db): void {
   }
 }
 
-const MIGRATIONS: Array<(db: Db) => void> = [baseline]
+function addEventColor(db: Db): void {
+  db.exec('ALTER TABLE events ADD COLUMN color TEXT')
+}
+
+const MIGRATIONS: Array<(db: Db) => void> = [baseline, addEventColor]
 
 export const SCHEMA_VERSION = MIGRATIONS.length
 
