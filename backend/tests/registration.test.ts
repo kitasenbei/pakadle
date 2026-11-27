@@ -306,10 +306,13 @@ test('a player signs in with Discord and sees only their events, read-only', asy
   const me = (await (await as('GET', '/auth/me')).json()) as { is_player: boolean; name: string; permissions: string[] }
   assert.deepEqual([me.is_player, me.name, me.permissions], [true, 'Nelly', []])
 
-  const events = (await (await as('GET', '/events')).json()) as { events: Array<{ id: number; permissions: string[] }> }
+  const events = (await (await as('GET', '/events')).json()) as {
+    events: Array<{ id: number; permissions: string[]; my_status: string }>
+  }
   assert.deepEqual(
-    events.events.map((event) => [event.id, event.permissions]),
-    [[mine, ['events.view']]],
+    events.events.map((event) => [event.id, event.permissions, event.my_status]),
+    [[mine, ['events.view'], 'pending']],
+    'they see whether they have been accepted yet',
   )
   assert.equal((await as('GET', `/events/${other}`)).status, 404)
   assert.equal((await as('GET', `/events/${mine}/participants`)).status, 200)

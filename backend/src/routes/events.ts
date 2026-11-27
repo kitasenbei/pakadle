@@ -83,8 +83,16 @@ export function eventRoutes(db: Db): Hono<AppEnv> {
 
   router.get('/', (c) => {
     const user = c.get('user')
+    // A player signed in with Discord also learns whether the organizer accepted them.
+    const playerStatus = (eventId: number) => {
+      if (user.discord_id === undefined) return {}
+      const row = db
+        .prepare('SELECT is_registered FROM participants WHERE event_id = ? AND discord_id = ?')
+        .get(eventId, user.discord_id)
+      return { my_status: row?.is_registered === 1 ? 'accepted' : 'pending' }
+    }
     const events = listEventSummaries(db, null)
-      .map((event) => ({ ...event, permissions: eventPermissions(db, user, event) }))
+      .map((event) => ({ ...event, permissions: eventPermissions(db, user, event), ...playerStatus(event.id) }))
       .filter((event) => event.permissions.includes('events.view'))
     return c.json({ events, total: events.length })
   })

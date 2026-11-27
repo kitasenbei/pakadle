@@ -1,4 +1,5 @@
 import {
+  Badge,
   Body1,
   Button,
   Card,
@@ -24,6 +25,8 @@ import {
 import {
   AddRegular,
   CalendarStarRegular,
+  CheckmarkCircleRegular,
+  ClockRegular,
   CloudRegular,
   DeleteRegular,
   EditRegular,
@@ -84,6 +87,12 @@ const useStyles = makeStyles({
     display: 'flex',
     flexDirection: 'column',
     gap: tokens.spacingVerticalS,
+  },
+  cardTitle: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: tokens.spacingVerticalXS,
   },
   cardName: {
     overflowWrap: 'anywhere',
@@ -192,9 +201,21 @@ function EventCard({ event, showOwner, onOpen, onEdit, onDelete }: EventCardProp
         <div className={styles.cardMain}>
           <CardHeader
             header={
-              <Text weight="semibold" className={styles.cardName}>
-                {event.name}
-              </Text>
+              <span className={styles.cardTitle}>
+                <Text weight="semibold" className={styles.cardName}>
+                  {event.name}
+                </Text>
+                {event.my_status && (
+                  <Badge
+                    appearance="tint"
+                    size="small"
+                    color={event.my_status === 'accepted' ? 'success' : 'warning'}
+                    icon={event.my_status === 'accepted' ? <CheckmarkCircleRegular /> : <ClockRegular />}
+                  >
+                    {event.my_status === 'accepted' ? 'Accepted' : 'Waiting for approval'}
+                  </Badge>
+                )}
+              </span>
             }
             action={
               <div className={styles.cardActions}>
