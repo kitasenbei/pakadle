@@ -33,7 +33,13 @@ test('every endpoint needs a valid token', async () => {
   const me = await call<User & { permissions: string[]; is_owner: boolean }>(harness.app, 'GET', '/auth/me')
   assert.equal(me.status, 200)
   assert.deepEqual([me.body.name, me.body.is_root, me.body.is_owner], ['Main account', true, true])
-  assert.deepEqual(me.body.permissions, ['events.create', 'people.manage', 'tokens.issue', 'policies.manage'])
+  assert.deepEqual(me.body.permissions, [
+    'events.create',
+    'people.manage',
+    'tokens.issue',
+    'organizers.invite',
+    'policies.manage',
+  ])
 })
 
 test('an administrator issues tokens and organizers only see their own events', async () => {
@@ -282,7 +288,7 @@ test('the main account holds the Owner policy, and nobody can hand out more than
   const harness = setup(0)
   const all = await policies(harness.app)
   assert.equal(all.Owner!.is_builtin, true)
-  assert.equal(all.Owner!.permissions.length, 11)
+  assert.equal(all.Owner!.permissions.length, 12)
   assert.ok(!all.Administrator!.permissions.includes('tokens.issue'))
   assert.ok(!all.Administrator!.permissions.includes('policies.manage'))
 

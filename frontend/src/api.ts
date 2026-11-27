@@ -171,7 +171,8 @@ export const api = {
   resetPassword: (id: number) => request<IssuedSetup>(`/users/${id}/setup`, { method: 'POST' }),
   deleteUser: (id: number) => request<unknown>(`/users/${id}`, remove),
   renameUser: (id: number, name: string) => request<unknown>(`/users/${id}`, json('PUT', { name })),
-  createInvite: (grant: GrantInput | null) => request<CreatedInvite>('/users/invites', json('POST', { grant })),
+  // Leave the grant out to invite an organizer of their own events (all an ambassador may send).
+  createInvite: (grant?: GrantInput | null) => request<CreatedInvite>('/users/invites', json('POST', { grant })),
   getInvites: () => request<{ invites: Invite[] }>('/users/invites'),
   revokeInvite: (id: number) => request<unknown>(`/users/invites/${id}`, remove),
   getRegistrationPage: (code: string) =>

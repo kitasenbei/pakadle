@@ -137,3 +137,48 @@ test('handles can be fixed by whoever manages the person, and the owner can rena
   assert.equal(me.body.name, 'kitasenbei')
   assert.equal((await call(app, 'PUT', '/users/1', { name: 'Taken over' }, olga.body.token)).status, 403)
 })
+
+test('an ambassador invites organizers of their own events, and nothing more', async () => {
+  const { app } = setup(0)
+  const ambassador = await policyId(app, 'Pakadle Ambassador')
+  const moderation = await policyId(app, 'Pakadle Moderation')
+  const amber = await createAccount(app, { name: 'Amber', grant: { policy_id: ambassador, scope: 'own' } })
+  const asAmber = <T>(method: string, path: string, body?: unknown) =>
+    call<T>(app, method, path, body, amber.body.token)
+
+  const created = await asAmber<Created>('POST', '/users/invites', {})
+  assert.equal(created.status, 201)
+  const joined = await join(app, created.body.invite.code, 'Newcomer')
+  const own = await call<{ id: number }>(app, 'POST', '/events', { name: 'Their first' }, joined.session)
+  assert.equal(own.status, 201, 'the newcomer organizes their own events')
+  assert.equal((await call(app, 'GET', `/events/${EVENT}`, undefined, joined.session)).status, 404, 'and only those')
+
+  for (const grant of [{ policy_id: moderation, scope: 'all' }, { policy_id: ambassador, scope: 'own' }, null]) {
+    assert.equal((await asAmber('POST', '/users/invites', { grant })).status, 403, 'no other access in an invite')
+  }
+  assert.equal((await asAmber('POST', '/users', { name: 'Direct' })).status, 403, 'no accounts without an invite')
+  assert.equal((await asAmber('GET', '/users')).status, 403, 'no list of people')
+
+  const owners = await call<Created>(app, 'POST', '/users/invites', {})
+  const mine = await asAmber<{ invites: Array<{ id: number }> }>('GET', '/users/invites')
+  assert.ok(!mine.body.invites.some((invite) => invite.id === owners.body.invite.id), 'only their own invites')
+  assert.equal((await asAmber('DELETE', `/users/invites/${owners.body.invite.id}`)).status, 404)
+
+  assert.equal((await asAmber('POST', '/events', { name: 'Amber cup' })).status, 201, 'they can run events too')
+  assert.equal((await asAmber('GET', `/events/${EVENT}`)).status, 404, 'but not see anyone else’s')
+
+  const organizer = await createAccount(app, { name: 'Olga' })
+  assert.equal(
+    (await call(app, 'POST', '/users/invites', {}, organizer.body.token)).status,
+    403,
+    'organizers do not invite',
+  )
+
+  // Only the main account makes ambassadors: not moderators, not ambassadors.
+  const mo = await createAccount(app, { name: 'Mo', grant: { policy_id: moderation, scope: 'all' } })
+  const target = organizer.body.user.id
+  const grant = { policy_id: ambassador, scope: 'own' }
+  assert.equal((await call(app, 'POST', `/users/${target}/grants`, grant, mo.body.token)).status, 400)
+  assert.equal((await call(app, 'POST', '/users/invites', { grant }, mo.body.token)).status, 400)
+  assert.equal((await call(app, 'POST', `/users/${target}/grants`, grant)).status, 201, 'the main account can')
+})

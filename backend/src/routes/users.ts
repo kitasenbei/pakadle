@@ -1,4 +1,4 @@
-import { Hono } from 'hono'
+import { Hono, type MiddlewareHandler } from 'hono'
 import { z } from 'zod'
 import { type Db, transaction } from '../db'
 import { AppError } from '../errors'
@@ -12,7 +12,17 @@ import {
   requireRoot,
 } from '../http'
 import { LIMITS } from '../limits'
-import { canActOn, deleteGrant, findGrant, getGrant, grantablePolicies, insertGrant, listGrants } from '../store/access'
+import {
+  canActOn,
+  deleteGrant,
+  findGrant,
+  findPolicyByName,
+  getGrant,
+  globalPermissions,
+  grantablePolicies,
+  insertGrant,
+  listGrants,
+} from '../store/access'
 import { issueSetup } from '../store/auth'
 import { getEvent } from '../store/events'
 import { type InviteAccess, createInvite, deleteInvite, getPendingInvite, listPendingInvites } from '../store/invites'
@@ -123,21 +133,47 @@ export function userRoutes(db: Db): Hono<AppEnv> {
 
   const createsAccounts = requireEveryGlobal(db, 'people.manage', 'tokens.issue')
 
+  // Those who create accounts, and ambassadors, who may only invite organizers.
+  const invites: MiddlewareHandler<AppEnv> = async (c, next) => {
+    const held = globalPermissions(db, c.get('user'))
+    const accounts = held.includes('people.manage') && held.includes('tokens.issue')
+    if (!accounts && !held.includes('organizers.invite')) {
+      throw new AppError(403, 'Your access does not allow this')
+    }
+    await next()
+  }
+
+  // An ambassador's invite always makes an organizer of their own events, the one access that
+  // reaches nobody else's data; they cannot choose any other.
+  const organizerAccess = (): InviteAccess => {
+    const organizer = findPolicyByName(db, 'Organizer')
+    if (!organizer) {
+      throw new AppError(400, 'There is no Organizer policy to invite people with')
+    }
+    return { policy_id: organizer.id, scope: 'own', event_id: null }
+  }
+
   // Invites: one-time links that become an account when used, with a handle the person picks.
-  router.post('/invites', createsAccounts, async (c) => {
+  router.post('/invites', invites, async (c) => {
     const data = await parseBody(c, inviteSchema)
     const actor = c.get('user')
-    const invite = createInvite(db, actor.id, startingAccess(actor, data.grant))
+    const held = globalPermissions(db, actor)
+    const createsAnyAccount = held.includes('people.manage') && held.includes('tokens.issue')
+    if (!createsAnyAccount && data.grant !== undefined) {
+      throw new AppError(403, 'Ambassadors invite organizers only')
+    }
+    const access = createsAnyAccount ? startingAccess(actor, data.grant) : organizerAccess()
+    const invite = createInvite(db, actor.id, access)
     return c.json({ invite: { id: invite.id, code: invite.code, expires_at: invite.expiresAt } }, 201)
   })
 
   // The owner sees every pending invite; anyone else sees their own.
-  router.get('/invites', createsAccounts, (c) => {
+  router.get('/invites', invites, (c) => {
     const actor = c.get('user')
     return c.json({ invites: listPendingInvites(db, actor.is_root ? null : actor.id) })
   })
 
-  router.delete('/invites/:id', createsAccounts, (c) => {
+  router.delete('/invites/:id', invites, (c) => {
     const actor = c.get('user')
     const invite = getPendingInvite(db, parseId(c, 'Invite not found'))
     if (!invite || (!actor.is_root && invite.created_by !== actor.id)) {

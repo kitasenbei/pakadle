@@ -25,6 +25,13 @@ export const DEFAULT_POLICIES: DefaultPolicy[] = [
   { name: 'Viewer', system_key: null, permissions: ['events.view'] },
   // Runs the community: onboards people (accounts and their access) and can step into any event.
   // Only the owner can hand it out, since its account permissions cannot be delegated.
+  // Brings new organizers in: invites that make someone an organizer of their own events, and
+  // nothing else. Given on "Events they own", it can also run its own events.
+  {
+    name: 'Pakadle Ambassador',
+    system_key: null,
+    permissions: [...HOSTING, 'organizers.invite'],
+  },
   {
     name: 'Pakadle Moderation',
     system_key: null,
