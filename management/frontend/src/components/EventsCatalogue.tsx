@@ -34,11 +34,13 @@ import {
   KeyRegular,
   MoreHorizontalRegular,
   PeopleRegular,
+  PersonProhibitedRegular,
   ShieldPersonRegular,
 } from '@fluentui/react-icons'
 import { useState } from 'react'
 import { api } from '../api'
 import { useNotify } from '../hooks/useNotify'
+import { usePagedSearch } from '../hooks/usePagedSearch'
 import { usePolled } from '../hooks/usePolled'
 import { useCan, useSession } from '../session'
 import { settings } from '../settings'
@@ -48,8 +50,12 @@ import { ConfirmDialog } from './ConfirmDialog'
 import { EventDialog, type EventDialogTarget } from './EventDialog'
 import { PeopleDialog } from './PeopleDialog'
 import { Note } from './Note'
+import { BansDialog } from './BansDialog'
+import { ListPager, ListSearch } from './ListControls'
 import { PasswordDialog } from './PasswordDialog'
 import { SignOutButton } from './SignOutButton'
+
+const EVENTS_PER_PAGE = 24
 
 const useStyles = makeStyles({
   page: {
@@ -309,6 +315,7 @@ export function EventsCatalogue({ onOpen, onOwner, onSignOut }: EventsCatalogueP
   const { user, isOwner, hasPassword, isPlayer, refresh } = useSession()
   // The main account, signed in with its recovery key, is asked to set a password straight away.
   const [passwordOpen, setPasswordOpen] = useState(!hasPassword && !isPlayer)
+  const [bansOpen, setBansOpen] = useState(false)
   const can = useCan()
   const events = usePolled(api.getEvents, 'events', settings.polling.events)
   const [peopleOpen, setPeopleOpen] = useState(false)
@@ -347,7 +354,9 @@ export function EventsCatalogue({ onOpen, onOwner, onSignOut }: EventsCatalogueP
     }
   }
 
-  const list = events.data?.events ?? []
+  const all = events.data?.events ?? []
+  const paged = usePagedSearch(all, (event) => `${event.name} ${event.description ?? ''}`, EVENTS_PER_PAGE)
+  const list = paged.visible
 
   return (
     <div className={styles.page}>
@@ -363,7 +372,7 @@ export function EventsCatalogue({ onOpen, onOwner, onSignOut }: EventsCatalogueP
       )}
       {events.loading ? (
         <Spinner size="large" label={`Loading ${vocabulary.event.many}...`} />
-      ) : list.length === 0 && events.error === null ? (
+      ) : all.length === 0 && events.error === null ? (
         <Card className={styles.empty}>
           <CalendarStarRegular className={styles.emptyIcon} />
           <Title3>No {vocabulary.event.many} yet</Title3>
@@ -374,25 +383,42 @@ export function EventsCatalogue({ onOpen, onOwner, onSignOut }: EventsCatalogueP
           )}
         </Card>
       ) : (
-        <div className={styles.grid}>
-          {list.map((event) => (
-            <EventCard
-              key={event.id}
-              event={event}
-              showOwner={event.owner_id !== user.id}
-              onOpen={() => onOpen(event.id)}
-              onEdit={() => setDialog({ mode: 'edit', event })}
-              onDelete={() => setDeleting(event)}
+        <>
+          {all.length > 0 && (
+            <ListSearch
+              value={paged.search}
+              placeholder={`Search ${vocabulary.event.many}`}
+              onChange={paged.setSearch}
             />
-          ))}
-          {can('events.create') && (
-            <Tooltip content={`New ${vocabulary.event.one}`} relationship="label">
-              <button type="button" className={styles.newTile} onClick={() => setDialog({ mode: 'create' })}>
-                <AddRegular />
-              </button>
-            </Tooltip>
           )}
-        </div>
+          <div className={styles.grid}>
+            {list.map((event) => (
+              <EventCard
+                key={event.id}
+                event={event}
+                showOwner={event.owner_id !== user.id}
+                onOpen={() => onOpen(event.id)}
+                onEdit={() => setDialog({ mode: 'edit', event })}
+                onDelete={() => setDeleting(event)}
+              />
+            ))}
+            {can('events.create') && (
+              <Tooltip content={`New ${vocabulary.event.one}`} relationship="label">
+                <button type="button" className={styles.newTile} onClick={() => setDialog({ mode: 'create' })}>
+                  <AddRegular />
+                </button>
+              </Tooltip>
+            )}
+          </div>
+          <ListPager
+            first={paged.first}
+            shown={paged.visible.length}
+            total={paged.total}
+            page={paged.page}
+            pageCount={paged.pageCount}
+            onPage={paged.setPage}
+          />
+        </>
       )}
       <div className={styles.footer}>
         {managesPeople && (
@@ -410,8 +436,14 @@ export function EventsCatalogue({ onOpen, onOwner, onSignOut }: EventsCatalogueP
             Password
           </Button>
         )}
+        {!isPlayer && (can('events.create') || isOwner) && (
+          <Button icon={<PersonProhibitedRegular />} onClick={() => setBansOpen(true)}>
+            Banned
+          </Button>
+        )}
         <SignOutButton labelled onSignOut={onSignOut} />
       </div>
+      <BansDialog open={bansOpen} onClose={() => setBansOpen(false)} />
       <PasswordDialog open={passwordOpen} onClose={() => setPasswordOpen(false)} onChanged={refresh} />
       {managesPeople && <PeopleDialog open={peopleOpen} onClose={() => setPeopleOpen(false)} />}
       <EventDialog target={dialog} onSubmit={submit} onClose={() => setDialog(null)} />

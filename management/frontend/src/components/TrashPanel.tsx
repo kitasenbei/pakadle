@@ -11,10 +11,12 @@ import {
 import { ArrowUndoRegular, DeleteRegular } from '@fluentui/react-icons'
 import { useState } from 'react'
 import { api, errorMessage } from '../api'
+import { usePagedSearch } from '../hooks/usePagedSearch'
 import { usePolled } from '../hooks/usePolled'
 import { settings } from '../settings'
 import { vocabulary } from '../vocabulary'
 import { ConfirmDialog } from './ConfirmDialog'
+import { ListPager, ListSearch } from './ListControls'
 
 const useStyles = makeStyles({
   content: {
@@ -81,8 +83,14 @@ export function TrashPanel() {
     }
   }
 
-  const eventList = events.data?.events ?? []
-  const personList = people.data?.users ?? []
+  const trashedEvents = usePagedSearch(events.data?.events ?? [], (event) => `${event.name} ${event.owner_name}`, 10)
+  const trashedPeople = usePagedSearch(people.data?.users ?? [], (person) => person.name, 10)
+  const eventList = trashedEvents.visible
+  const personList = trashedPeople.visible
+  const search = (value: string) => {
+    trashedEvents.setSearch(value)
+    trashedPeople.setSearch(value)
+  }
 
   return (
     <div className={styles.content}>
@@ -95,6 +103,7 @@ export function TrashPanel() {
           <MessageBarBody>{error}</MessageBarBody>
         </MessageBar>
       )}
+      <ListSearch value={trashedEvents.search} placeholder="Search the trash" onChange={search} />
       <div className={styles.section}>
         <Subtitle2>{vocabulary.event.Many}</Subtitle2>
         {eventList.length === 0 && <Caption1 className={styles.empty}>Nothing here.</Caption1>}
@@ -122,6 +131,14 @@ export function TrashPanel() {
             />
           </div>
         ))}
+        <ListPager
+          first={trashedEvents.first}
+          shown={trashedEvents.visible.length}
+          total={trashedEvents.total}
+          page={trashedEvents.page}
+          pageCount={trashedEvents.pageCount}
+          onPage={trashedEvents.setPage}
+        />
       </div>
       <div className={styles.section}>
         <Subtitle2>Accounts</Subtitle2>
@@ -148,6 +165,14 @@ export function TrashPanel() {
             />
           </div>
         ))}
+        <ListPager
+          first={trashedPeople.first}
+          shown={trashedPeople.visible.length}
+          total={trashedPeople.total}
+          page={trashedPeople.page}
+          pageCount={trashedPeople.pageCount}
+          onPage={trashedPeople.setPage}
+        />
       </div>
       <ConfirmDialog
         open={purging !== null}

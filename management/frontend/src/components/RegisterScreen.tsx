@@ -71,7 +71,7 @@ export function DiscordButton({ href, children }: { href: string; children: stri
   )
 }
 
-type Result = 'added' | 'already' | 'closed' | 'full' | 'cancelled' | 'failed'
+type Result = 'added' | 'already' | 'closed' | 'full' | 'cancelled' | 'failed' | 'unavailable'
 
 const RESULTS: Record<Result, { title: (event: string) => string; body: string; again?: boolean; ok?: boolean }> = {
   added: {
@@ -96,6 +96,10 @@ const RESULTS: Record<Result, { title: (event: string) => string; body: string; 
     title: () => 'Registration cancelled',
     body: 'You went back before finishing on Discord. Nothing was shared with us.',
     again: true,
+  },
+  unavailable: {
+    title: () => "Registration isn't available",
+    body: "You can't register for this event. If you think this is a mistake, contact the organizer.",
   },
   failed: {
     title: () => 'Something went wrong',

@@ -267,6 +267,22 @@ function playerSessions(db: Db): void {
   `)
 }
 
+// An organizer can ban a Discord account from all their events. It reaches only the events
+// that organizer owns, never the rest of the site.
+function organizerBans(db: Db): void {
+  db.exec(`
+    CREATE TABLE bans (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      owner_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+      discord_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      banned_by INTEGER REFERENCES users (id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL DEFAULT (${NOW}),
+      UNIQUE (owner_id, discord_id)
+    );
+  `)
+}
+
 const MIGRATIONS: Array<(db: Db) => void> = [
   baseline,
   addEventColor,
@@ -278,6 +294,7 @@ const MIGRATIONS: Array<(db: Db) => void> = [
   availability,
   imageFocus,
   playerSessions,
+  organizerBans,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length

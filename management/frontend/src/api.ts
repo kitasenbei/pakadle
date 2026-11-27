@@ -123,6 +123,14 @@ export function availabilityUrl(code: string): string {
   return `${window.location.origin}/#/availability/${code}`
 }
 
+export interface Ban {
+  id: number
+  name: string
+  owner_name: string
+  banned_by_name: string | null
+  created_at: string
+}
+
 export interface Registration {
   code: string | null
   open: boolean
@@ -193,6 +201,10 @@ export const api = {
   getParticipantAvailability: (id: number) => request<Availability>(`/participants/${id}/availability`),
   availabilityLink: (id: number, renew = false) =>
     request<{ code: string }>(`/participants/${id}/availability-link`, json('POST', { renew })),
+  banParticipant: (id: number) => request<unknown>(`/participants/${id}/ban`, { method: 'POST' }),
+  getBans: (search: string, page: number) =>
+    request<{ bans: Ban[]; total: number }>(`/bans?search=${encodeURIComponent(search)}&page=${page}`),
+  liftBan: (id: number) => request<unknown>(`/bans/${id}`, remove),
   checkInvite: (code: string) =>
     request<{ invited_by: string | null; expires_at: string }>(`/auth/invites/${encodeURIComponent(code)}`),
   join: (code: string, handle: string, password: string, remember: boolean) =>

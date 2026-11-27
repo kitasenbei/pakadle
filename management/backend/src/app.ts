@@ -4,6 +4,7 @@ import { AppError } from './errors'
 import { type AppEnv, authenticate } from './http'
 import { passwordRoutes, publicAuthRoutes } from './routes/auth'
 import { availabilityRoutes } from './routes/availability'
+import { banRoutes } from './routes/bans'
 import { playerRoutes } from './routes/player'
 import { type RegistrationOptions, registrationRoutes } from './routes/registration'
 import { eventRoutes } from './routes/events'
@@ -46,6 +47,7 @@ export function createApp(db: Db, registration: RegistrationOptions = NO_DISCORD
   })
   app.route('/meta', metaRoutes(db, registration.discord !== null))
   app.route('/users', userRoutes(db))
+  app.route('/bans', banRoutes(db))
   app.route('/policies', policyRoutes(db))
   app.route('/events', eventRoutes(db))
   app.route('/participants', participantRoutes(db))

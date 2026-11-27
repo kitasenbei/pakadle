@@ -11,13 +11,23 @@ import {
   TableHeader,
   TableHeaderCell,
   TableRow,
+  Tooltip,
   makeStyles,
   tokens,
 } from '@fluentui/react-components'
-import { CalendarClockRegular, ChevronLeftRegular, ChevronRightRegular, DeleteRegular } from '@fluentui/react-icons'
+import {
+  CalendarClockRegular,
+  ChevronLeftRegular,
+  ChevronRightRegular,
+  DeleteRegular,
+  PersonProhibitedRegular,
+} from '@fluentui/react-icons'
 import { useState } from 'react'
 import { api } from '../api'
 import { useNotify } from '../hooks/useNotify'
+import { usePagedSearch } from '../hooks/usePagedSearch'
+import { ConfirmDialog } from './ConfirmDialog'
+import { ListSearch } from './ListControls'
 import { PlayerTimeDialog } from './PlayerTimeDialog'
 import { RegistrationCard } from './RegistrationCard'
 import { useEventCan, useSession } from '../session'
@@ -81,7 +91,11 @@ const useStyles = makeStyles({
     width: '92px',
   },
   actionColumn: {
-    width: '44px',
+    width: '88px',
+  },
+  actions: {
+    display: 'flex',
+    justifyContent: 'flex-end',
   },
 })
 
@@ -97,11 +111,23 @@ export function ParticipantsPanel({ eventId, participants, onChanged }: Particip
   const canManage = useEventCan()('participants.manage')
   const { discord_registration: discordRegistration } = useSession().meta
   const [timing, setTiming] = useState<Participant | null>(null)
-  const [requestedPage, setRequestedPage] = useState(0)
-  const pageCount = Math.max(1, Math.ceil(participants.length / PAGE_SIZE))
-  const page = Math.min(requestedPage, pageCount - 1)
-  const first = page * PAGE_SIZE
-  const visible = participants.slice(first, first + PAGE_SIZE)
+  const [banning, setBanning] = useState<Participant | null>(null)
+  const [banBusy, setBanBusy] = useState(false)
+
+  const ban = (participant: Participant) => {
+    setBanBusy(true)
+    api
+      .banParticipant(participant.id)
+      .catch(notify.error)
+      .finally(() => {
+        setBanBusy(false)
+        setBanning(null)
+        onChanged()
+      })
+  }
+  const list = usePagedSearch(participants, (participant) => participant.name, PAGE_SIZE)
+  const { visible, first, page, pageCount } = list
+  const setRequestedPage = list.setPage
 
   const update = (participant: Participant, data: { is_registered: boolean }) => {
     api.updateParticipant(participant.id, data).catch(notify.error).finally(onChanged)
@@ -115,6 +141,26 @@ export function ParticipantsPanel({ eventId, participants, onChanged }: Particip
     <div className={styles.panel}>
       {discordRegistration && canManage && <RegistrationCard eventId={eventId} />}
       <PlayerTimeDialog participant={timing} onClose={() => setTiming(null)} />
+      <ConfirmDialog
+        open={banning !== null}
+        title={`Ban ${banning?.name ?? ''}?`}
+        confirmLabel="Ban"
+        busy={banBusy}
+        onConfirm={() => banning && ban(banning)}
+        onClose={() => setBanning(null)}
+      >
+        <span>
+          <strong>{banning?.name}</strong> will be removed from this event and won't be able to register for any of its
+          organizer's events. You can lift the ban later from Banned, on the events page.
+        </span>
+      </ConfirmDialog>
+      {participants.length > 0 && (
+        <ListSearch
+          value={list.search}
+          placeholder={`Search ${vocabulary.participant.many}`}
+          onChange={list.setSearch}
+        />
+      )}
       <div className={styles.tableWrap}>
         <Table aria-label={vocabulary.participant.Many}>
           <TableHeader>
@@ -178,24 +224,35 @@ export function ParticipantsPanel({ eventId, participants, onChanged }: Particip
                   />
                 </TableCell>
                 <TableCell>
-                  {canManage && (
-                    <Button
-                      appearance="subtle"
-                      icon={<DeleteRegular />}
-                      aria-label={`Delete ${participant.name}`}
-                      onClick={() => remove(participant)}
-                    />
-                  )}
+                  <span className={styles.actions}>
+                    {canManage && participant.from_discord && (
+                      <Tooltip content={`Ban ${participant.name} from your events`} relationship="label">
+                        <Button
+                          appearance="subtle"
+                          icon={<PersonProhibitedRegular />}
+                          onClick={() => setBanning(participant)}
+                        />
+                      </Tooltip>
+                    )}
+                    {canManage && (
+                      <Button
+                        appearance="subtle"
+                        icon={<DeleteRegular />}
+                        aria-label={`Delete ${participant.name}`}
+                        onClick={() => remove(participant)}
+                      />
+                    )}
+                  </span>
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </div>
-      {participants.length > PAGE_SIZE && (
+      {pageCount > 1 && (
         <div className={styles.pagination}>
           <Caption1>
-            {first + 1}–{first + visible.length} of {participants.length}
+            {first + 1}–{first + visible.length} of {list.total}
           </Caption1>
           <Button
             appearance="subtle"
