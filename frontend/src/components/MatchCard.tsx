@@ -345,7 +345,14 @@ function SideRow({ match, slot, divider, emptyLabel, onPatch }: SideRowProps) {
           {ordinal(slot.placing)}
         </Badge>
       )}
-      {name !== null && <Avatar size={24} name={name} aria-hidden />}
+      {name !== null && (
+        <Avatar
+          size={24}
+          name={name}
+          image={slot.avatar_url ? { src: slot.avatar_url, alt: '' } : undefined}
+          aria-hidden
+        />
+      )}
       <span className={mergeClasses(styles.name, isWinner && styles.nameWinner, name === null && styles.nameUnknown)}>
         {name ?? emptyLabel}
       </span>

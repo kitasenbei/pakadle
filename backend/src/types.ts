@@ -121,6 +121,8 @@ export interface MatchSlot {
   slot: number
   participant_id: number | null
   participant_name: string | null
+  // Their Discord picture, when they registered with Discord and the event shows avatars.
+  avatar_url: string | null
   score: number | null
   placing: number | null
   forfeited: boolean

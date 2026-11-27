@@ -7,7 +7,7 @@ const SELECT = `SELECT p.*,
   FROM participants p`
 
 // Discord's picture for an account, or the default one Discord shows when there is none.
-function discordAvatarUrl(discordId: string, avatar: string | null): string {
+export function discordAvatarUrl(discordId: string, avatar: string | null): string {
   if (avatar) {
     return `https://cdn.discordapp.com/avatars/${discordId}/${avatar}.png?size=64`
   }

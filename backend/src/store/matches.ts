@@ -1,4 +1,5 @@
 import { type Db, type Row, type SqlValue, toSql, updateRow } from '../db'
+import { discordAvatarUrl } from './participants'
 import type { Advancement, Match, MatchSlot, MatchStatus } from '../types'
 
 type MatchRow = Omit<Match, 'slots' | 'advancements'>
@@ -16,6 +17,10 @@ function toSlot(row: Row): MatchSlot {
     slot: Number(row.slot),
     participant_id: row.participant_id === null ? null : Number(row.participant_id),
     participant_name: typeof row.participant_name === 'string' ? row.participant_name : null,
+    avatar_url:
+      typeof row.discord_id === 'string' && row.show_avatar === 1
+        ? discordAvatarUrl(row.discord_id, typeof row.discord_avatar === 'string' ? row.discord_avatar : null)
+        : null,
     score: row.score === null ? null : Number(row.score),
     placing: row.placing === null ? null : Number(row.placing),
     forfeited: row.forfeited === 1,
@@ -28,7 +33,9 @@ function attach(db: Db, rows: MatchRow[], where: string, params: SqlValue[]): Ma
   const scope = `SELECT id FROM matches ${where}`
   for (const row of db
     .prepare(
-      `SELECT ms.*, p.name AS participant_name FROM match_slots ms
+      `SELECT ms.*, p.name AS participant_name, p.discord_id, p.discord_avatar,
+        (SELECT e.discord_avatars FROM events e WHERE e.id = p.event_id) AS show_avatar
+      FROM match_slots ms
       LEFT JOIN participants p ON p.id = ms.participant_id
       WHERE ms.match_id IN (${scope})
       ORDER BY ms.match_id, ms.slot`,
