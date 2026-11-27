@@ -20,7 +20,7 @@ export interface DiscordUser {
 
 // What brought the player to Discord: registering through an event link, or proving who they
 // are before saying when they're free.
-export type DiscordPurpose = 'register' | 'availability'
+export type DiscordPurpose = 'register' | 'availability' | 'player'
 
 export type DiscordAnswer =
   | { purpose: DiscordPurpose; code: string; user: DiscordUser }
@@ -77,7 +77,7 @@ export function discordSignIn(options: DiscordOptions) {
     if (
       !state ||
       !code ||
-      (purpose !== 'register' && purpose !== 'availability') ||
+      (purpose !== 'register' && purpose !== 'availability' && purpose !== 'player') ||
       !sameText(state, c.req.query('state') ?? '')
     ) {
       throw new AppError(400, "This didn't start in this browser. Open your link again and try once more")

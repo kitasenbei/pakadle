@@ -252,6 +252,21 @@ function imageFocus(db: Db): void {
   `)
 }
 
+// Players sign in with Discord to look at the events they're in. They get no account: just a
+// short session tied to their Discord ID, which sees those events and nothing else.
+function playerSessions(db: Db): void {
+  db.exec(`
+    CREATE TABLE player_sessions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      token_hash TEXT NOT NULL UNIQUE,
+      discord_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (${NOW}),
+      expires_at TEXT NOT NULL
+    );
+  `)
+}
+
 const MIGRATIONS: Array<(db: Db) => void> = [
   baseline,
   addEventColor,
@@ -262,6 +277,7 @@ const MIGRATIONS: Array<(db: Db) => void> = [
   discordRegistration,
   availability,
   imageFocus,
+  playerSessions,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length

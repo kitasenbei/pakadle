@@ -222,6 +222,13 @@ export function globalPermissions(db: Db, user: User): Permission[] {
 }
 
 export function eventPermissions(db: Db, user: User, event: Pick<Event, 'id' | 'owner_id'>): Permission[] {
+  // A player signed in with Discord only sees the events they're a participant in.
+  if (user.discord_id !== undefined) {
+    const playing = db
+      .prepare('SELECT 1 FROM participants WHERE event_id = ? AND discord_id = ?')
+      .get(event.id, user.discord_id)
+    return playing ? ['events.view'] : []
+  }
   const scoped = PERMISSIONS.filter((permission) => !GLOBAL_PERMISSIONS.includes(permission))
   if (user.is_root) {
     return scoped

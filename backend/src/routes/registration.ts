@@ -16,7 +16,7 @@ type Result = 'added' | 'already' | 'closed' | 'full' | 'cancelled' | 'failed'
 export function registrationRoutes(
   db: Db,
   options: RegistrationOptions,
-  availability: (c: Context, answer: DiscordAnswer) => Response,
+  handlers: Record<'availability' | 'player', (c: Context, answer: DiscordAnswer) => Response>,
 ): Hono<AppEnv> {
   const router = new Hono<AppEnv>()
   const discord = discordSignIn(options)
@@ -32,8 +32,8 @@ export function registrationRoutes(
   // The one address Discord sends every player back to; the answer goes to whichever flow sent them.
   router.get('/discord/callback', async (c) => {
     const answer = await discord.finish(c)
-    if (answer.purpose === 'availability') {
-      return availability(c, answer)
+    if (answer.purpose !== 'register') {
+      return handlers[answer.purpose](c, answer)
     }
     const { code } = answer
     if (!answer.user) {

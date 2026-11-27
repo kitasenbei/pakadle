@@ -139,7 +139,8 @@ export interface CreatedInvite {
 }
 
 export const api = {
-  me: () => request<User & { permissions: string[]; is_owner: boolean; has_password: boolean }>('/auth/me'),
+  me: () =>
+    request<User & { permissions: string[]; is_owner: boolean; has_password: boolean; is_player: boolean }>('/auth/me'),
   getMeta: () => request<Meta>('/meta'),
   login: (handle: string, password: string, remember: boolean) =>
     request<unknown>('/auth/login', json('POST', { handle, password, remember })),

@@ -9,6 +9,7 @@ import { LIMITS } from '../limits'
 import {
   DECOY_HASH,
   createSession,
+  deletePlayerSession,
   deleteSession,
   deleteSessionsOf,
   passwordHashOf,
@@ -190,6 +191,7 @@ export function publicAuthRoutes(db: Db): Hono<AppEnv> {
     const token = sessionToken(c)
     if (token !== '') {
       deleteSession(db, token)
+      deletePlayerSession(db, token)
     }
     deleteCookie(c, SESSION_COOKIE, { path: '/', secure: true })
     return c.json({ ok: true })
@@ -205,6 +207,9 @@ export function passwordRoutes(db: Db): Hono<AppEnv> {
   router.put('/password', async (c) => {
     const data = await parseBody(c, changeSchema)
     const user = c.get('user')
+    if (user.discord_id !== undefined) {
+      throw new AppError(403, 'Players signed in with Discord have no password')
+    }
     const stored = passwordHashOf(db, user.id)
     if (stored !== null && !verifyPassword(data.current ?? '', stored)) {
       throw new AppError(403, "That's not your current password")

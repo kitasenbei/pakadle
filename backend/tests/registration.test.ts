@@ -270,3 +270,61 @@ test('a match shows when all its players are free, and who has not said', async 
   assert.deepEqual(both.body.common, [now + 12, now + 13], 'only the hours they share, from now on')
   assert.equal((await call(app, 'GET', `/matches/${match.id}/availability`, undefined, null)).status, 401)
 })
+
+// Signs a player in with Discord the way a browser would, returning their session cookie.
+async function signInAsPlayer(app: ReturnType<typeof harness>['app']) {
+  const start = await app.request('/api/player/discord')
+  const state = new URL(start.headers.get('location') ?? '').searchParams.get('state') ?? ''
+  const cookie = (start.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
+  const back = await app.request(`/api/register/discord/callback?code=from-discord&state=${state}`, {
+    headers: { Cookie: cookie },
+  })
+  const session =
+    back.headers
+      .getSetCookie()
+      .find((value) => value.startsWith('pm_session='))
+      ?.split(';')[0] ?? ''
+  return { location: back.headers.get('location') ?? '', session }
+}
+
+test('a player signs in with Discord and sees only their events, read-only', async () => {
+  const { app } = harness()
+  const { id: mine, code } = await openEvent(app)
+  await registerThroughDiscord(app, code)
+  const other = (await call<{ id: number }>(app, 'POST', '/events', { name: 'Not theirs' })).body.id
+
+  const player = await signInAsPlayer(app)
+  assert.equal(player.location, `${PUBLIC}/#/`)
+  assert.ok(player.session, 'a session, with no account behind it')
+  const as = (method: string, path: string, body?: unknown) =>
+    app.request(`/api${path}`, {
+      method,
+      headers: { Cookie: player.session, 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+
+  const me = (await (await as('GET', '/auth/me')).json()) as { is_player: boolean; name: string; permissions: string[] }
+  assert.deepEqual([me.is_player, me.name, me.permissions], [true, 'Nelly', []])
+
+  const events = (await (await as('GET', '/events')).json()) as { events: Array<{ id: number; permissions: string[] }> }
+  assert.deepEqual(
+    events.events.map((event) => [event.id, event.permissions]),
+    [[mine, ['events.view']]],
+  )
+  assert.equal((await as('GET', `/events/${other}`)).status, 404)
+  assert.equal((await as('GET', `/events/${mine}/participants`)).status, 200)
+  assert.equal((await as('GET', `/events/${mine}/registration`)).status, 403)
+  assert.equal((await as('PUT', `/events/${mine}`, { name: 'Mine now' })).status, 403)
+  assert.equal((await as('POST', '/events', { name: 'New' })).status, 403)
+  assert.equal((await as('PUT', '/auth/password', { password: 'a long new password' })).status, 403)
+
+  assert.equal((await as('POST', '/auth/logout')).status, 200)
+  assert.equal((await as('GET', '/events')).status, 401, 'signing out ends it')
+})
+
+test('a Discord account in no event gets no session', async () => {
+  const { app } = harness()
+  const player = await signInAsPlayer(app)
+  assert.equal(player.location, `${PUBLIC}/#/discord/none`)
+  assert.equal(player.session, '')
+})

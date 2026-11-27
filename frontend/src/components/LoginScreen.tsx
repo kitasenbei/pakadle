@@ -1,7 +1,9 @@
 import {
   Body1,
   Button,
+  Caption1,
   Card,
+  Divider,
   Checkbox,
   Field,
   Input,
@@ -20,6 +22,7 @@ import { type FormEvent, type ReactNode, useEffect, useState } from 'react'
 import { ApiError, api, errorMessage } from '../api'
 import background from '../assets/login-background.webp'
 import { vocabulary } from '../vocabulary'
+import { DiscordButton } from './RegisterScreen'
 
 // Matches the server's LIMITS.password_min; the server is what enforces it.
 const PASSWORD_MIN = 10
@@ -69,6 +72,10 @@ const useStyles = makeStyles({
   },
   switch: {
     alignSelf: 'center',
+  },
+  playerHint: {
+    alignSelf: 'center',
+    color: tokens.colorNeutralForeground3,
   },
   remember: {
     alignSelf: 'flex-start',
@@ -124,16 +131,24 @@ export interface LoginScreenProps {
   // The main account's recovery-key sign-in. It is only reachable at #/recover, never linked
   // from the sign-in screen, so nobody else is shown that it exists.
   recovering: boolean
+  // What came back from signing in with Discord as a player, when it didn't work.
+  discordOutcome: string | null
   onSignedIn: () => void
 }
 
-export function LoginScreen({ recovering, onSignedIn }: LoginScreenProps) {
+const DISCORD_OUTCOMES: Record<string, string> = {
+  none: "This Discord account isn't in any event here yet. Register through an event's link first.",
+  cancelled: 'Signing in with Discord was cancelled.',
+  failed: "Discord didn't finish the request. Give it another try in a moment.",
+}
+
+export function LoginScreen({ recovering, discordOutcome, onSignedIn }: LoginScreenProps) {
   const styles = useStyles()
   const [handle, setHandle] = useState('')
   const [secret, setSecret] = useState('')
   const [remember, setRemember] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(discordOutcome ? (DISCORD_OUTCOMES[discordOutcome] ?? null) : null)
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -207,10 +222,16 @@ export function LoginScreen({ recovering, onSignedIn }: LoginScreenProps) {
       >
         Sign in
       </Button>
-      {recovering && (
+      {recovering ? (
         <Link className={styles.switch} href="#/">
           Sign in with a password
         </Link>
+      ) : (
+        <>
+          <Divider>or</Divider>
+          <DiscordButton href="/api/player/discord">Sign in with Discord</DiscordButton>
+          <Caption1 className={styles.playerHint}>For players: see the events you're registered in.</Caption1>
+        </>
       )}
     </AuthCard>
   )
