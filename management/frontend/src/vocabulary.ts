@@ -28,6 +28,12 @@ export const vocabulary = {
     cancelled: 'Cancelled',
     forfeit: 'Forfeit',
   } satisfies Record<MatchStatus, string>,
+  // What an account is known by: unique, and how people are added to events. Participant,
+  // event and stage names are plain names that may repeat.
+  handle: 'Pakadle Management handle',
+  handleHelp: 'Unique to one person, in any letter case. It is how people are added to events, so no two can share it.',
+  refereeHandleHelp:
+    'The handle of someone who already has an account. Only an admin creates accounts, so ask one if they have none yet.',
   sideHelp: 'A side is one participant in a match. Most matches have 2 sides facing each other.',
   bye: 'Bye',
   emptySide: 'TBD',

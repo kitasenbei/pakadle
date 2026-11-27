@@ -129,7 +129,77 @@ function addEventColor(db: Db): void {
   db.exec('ALTER TABLE events ADD COLUMN color TEXT')
 }
 
-const MIGRATIONS: Array<(db: Db) => void> = [baseline, addEventColor]
+// A name now identifies one person. Any duplicates from before get a number ("Dog 2"),
+// oldest account keeping the plain name, before the index makes it a rule.
+function uniqueUserNames(db: Db): void {
+  const taken = new Set<string>()
+  const rename = db.prepare('UPDATE users SET name = ? WHERE id = ?')
+  for (const row of db.prepare('SELECT id, name FROM users ORDER BY id').all()) {
+    const base = String(row.name).trim()
+    let name = base
+    for (let suffix = 2; taken.has(name.toLowerCase()); suffix++) {
+      name = `${base} ${suffix}`
+    }
+    taken.add(name.toLowerCase())
+    if (name !== row.name) {
+      rename.run(name, Number(row.id))
+    }
+  }
+  db.exec('CREATE UNIQUE INDEX ux_users_name ON users (name COLLATE NOCASE)')
+}
+
+// Sign-in moves from per-account tokens to a handle and password with server-side sessions.
+// Accounts get a password through a one-time setup link. The old tokens stop working: only the
+// main account keeps one, its ADMIN_TOKEN recovery key, which is rewritten at every start.
+function passwordsAndSessions(db: Db): void {
+  db.exec(`
+    ALTER TABLE users ADD COLUMN password_hash TEXT;
+    ALTER TABLE users ADD COLUMN setup_hash TEXT;
+    ALTER TABLE users ADD COLUMN setup_expires_at TEXT;
+    CREATE UNIQUE INDEX ux_users_setup_hash ON users (setup_hash);
+    UPDATE users SET token_hash = 'retired-' || id || '-' || lower(hex(randomblob(16))) WHERE is_root = 0;
+
+    CREATE TABLE sessions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL DEFAULT (${NOW}),
+      expires_at TEXT NOT NULL
+    );
+    CREATE INDEX ix_sessions_user_id ON sessions (user_id);
+  `)
+}
+
+// Deleting an event or an account moves it to a trash only the main account sees, restores or
+// empties. Also adds any built-in policy the database does not have yet (Pakadle Moderation).
+function trashAndModeration(db: Db): void {
+  db.exec(`
+    ALTER TABLE events ADD COLUMN deleted_at TEXT;
+    ALTER TABLE events ADD COLUMN deleted_by INTEGER REFERENCES users (id) ON DELETE SET NULL;
+    ALTER TABLE users ADD COLUMN deleted_at TEXT;
+    ALTER TABLE users ADD COLUMN deleted_by INTEGER REFERENCES users (id) ON DELETE SET NULL;
+  `)
+  const exists = db.prepare('SELECT 1 FROM policies WHERE name = ? COLLATE NOCASE')
+  const insertPolicy = db.prepare('INSERT INTO policies (name, system_key) VALUES (?, ?)')
+  const insertPermission = db.prepare('INSERT INTO policy_permissions (policy_id, permission) VALUES (?, ?)')
+  for (const policy of DEFAULT_POLICIES) {
+    if (exists.get(policy.name)) {
+      continue
+    }
+    const id = Number(insertPolicy.run(policy.name, policy.system_key).lastInsertRowid)
+    for (const permission of policy.permissions) {
+      insertPermission.run(id, permission)
+    }
+  }
+}
+
+const MIGRATIONS: Array<(db: Db) => void> = [
+  baseline,
+  addEventColor,
+  uniqueUserNames,
+  passwordsAndSessions,
+  trashAndModeration,
+]
 
 export const SCHEMA_VERSION = MIGRATIONS.length
 

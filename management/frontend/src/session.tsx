@@ -5,7 +5,10 @@ export interface Session {
   user: User
   permissions: string[]
   isOwner: boolean
+  hasPassword: boolean
   meta: Meta
+  // Reloads who is signed in, after something about them changed (such as their password).
+  refresh: () => void
 }
 
 const SessionContext = createContext<Session | null>(null)

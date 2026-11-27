@@ -1,5 +1,4 @@
 export const settings = {
-  tokenStorageKey: 'pakadle-management.token',
   polling: {
     matches: 3000,
     stages: 3000,

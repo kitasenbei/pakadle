@@ -10,12 +10,10 @@ import type { User } from '../src/types'
 import type { Hono } from 'hono'
 import type { AppEnv } from '../src/http'
 import type { Policy } from '../src/types'
-import { EVENT, TOKEN, allMatches, call, generate, seated, setup } from './helpers'
+import { EVENT, TOKEN, allMatches, call, createAccount, generate, resetAccount, seated, setup } from './helpers'
+import type { Account } from './helpers'
 
-interface Issued {
-  user: User
-  token: string
-}
+type Issued = Account
 
 async function policies(app: Hono<AppEnv>): Promise<Record<string, Policy>> {
   const response = await call<{ policies: Policy[] }>(app, 'GET', '/policies')
@@ -23,7 +21,7 @@ async function policies(app: Hono<AppEnv>): Promise<Record<string, Policy>> {
 }
 
 async function person(app: Hono<AppEnv>, name: string, grant?: unknown): Promise<Issued> {
-  const response = await call<Issued>(app, 'POST', '/users', grant ? { name, grant } : { name })
+  const response = await createAccount(app, grant ? { name, grant } : { name })
   assert.equal(response.status, 201, JSON.stringify(response.body))
   return response.body
 }
@@ -40,7 +38,7 @@ test('every endpoint needs a valid token', async () => {
 
 test('an administrator issues tokens and organizers only see their own events', async () => {
   const harness = setup(2)
-  const issued = await call<Issued>(harness.app, 'POST', '/users', { name: 'Olga' })
+  const issued = await createAccount(harness.app, { name: 'Olga' })
   assert.equal(issued.status, 201)
   const olga = issued.body.token
   const people = await call<{ users: Array<{ name: string; grants: Array<{ policy_name: string; scope: string }> }> }>(
@@ -91,12 +89,12 @@ test('an administrator issues tokens and organizers only see their own events', 
 test('tokens can be reissued and people removed, within limits', async () => {
   const harness = setup(0)
   const administrator = (await policies(harness.app)).Administrator!
-  const issued = await call<Issued>(harness.app, 'POST', '/users', {
+  const issued = await createAccount(harness.app, {
     name: 'Omar',
     grant: { policy_id: administrator.id, scope: 'all' },
   })
   const id = issued.body.user.id
-  const reissued = await call<Issued>(harness.app, 'POST', `/users/${id}/token`)
+  const reissued = await resetAccount(harness.app, id)
   assert.equal(reissued.status, 200)
   assert.equal((await call(harness.app, 'GET', '/auth/me', undefined, issued.body.token)).status, 401)
   assert.equal((await call(harness.app, 'GET', '/auth/me', undefined, reissued.body.token)).status, 200)
@@ -107,18 +105,18 @@ test('tokens can be reissued and people removed, within limits', async () => {
 
   const root = (await call<User>(harness.app, 'GET', '/auth/me')).body
   assert.equal((await call(harness.app, 'DELETE', `/users/${root.id}`)).status, 400)
-  assert.equal((await call(harness.app, 'POST', `/users/${root.id}/token`)).status, 400)
+  assert.equal((await call(harness.app, 'POST', `/users/${root.id}/setup`)).status, 400)
   assert.equal(
     (await call(harness.app, 'POST', `/users/${root.id}/grants`, { policy_id: administrator.id, scope: 'all' })).status,
     400,
   )
 
-  const spare = await call<Issued>(harness.app, 'POST', '/users', { name: 'Spare' })
+  const spare = await createAccount(harness.app, { name: 'Spare' })
   assert.equal((await call(harness.app, 'DELETE', `/users/${spare.body.user.id}`)).status, 200)
   assert.equal((await call(harness.app, 'GET', '/auth/me', undefined, spare.body.token)).status, 401)
 })
 
-test('events keep their participants and stages separate, and deleting one removes everything in it', async () => {
+test('events keep their participants and stages separate, and deleting one for good removes everything in it', async () => {
   const harness = setup(4)
   const second = (await call<{ id: number }>(harness.app, 'POST', '/events', { name: 'Second' })).body.id
   for (let index = 1; index <= 8; index++) {
@@ -134,8 +132,10 @@ test('events keep their participants and stages separate, and deleting one remov
   assert.equal(allMatches(harness.db, second).length, 14)
 
   assert.equal((await call(harness.app, 'DELETE', `/events/${second}`)).status, 200)
-  assert.equal(allMatches(harness.db, second).length, 0)
   assert.equal((await call(harness.app, 'GET', `/events/${second}/stages`)).status, 404)
+  assert.equal(allMatches(harness.db, second).length, 14, 'in the trash, nothing is lost yet')
+  assert.equal((await call(harness.app, 'DELETE', `/events/${second}/forever`)).status, 200)
+  assert.equal(allMatches(harness.db, second).length, 0)
   assert.equal((await call(harness.app, 'POST', '/events', { name: '  ' })).status, 400)
 })
 
@@ -296,7 +296,7 @@ test('the main account holds the Owner policy, and nobody can hand out more than
     false,
   )
   assert.equal((await as('POST', '/users', { name: 'Nobody' })).status, 403)
-  assert.equal((await as('POST', `/users/${olga.user.id}/token`)).status, 403)
+  assert.equal((await as('POST', `/users/${olga.user.id}/setup`)).status, 403)
   assert.equal((await as('POST', '/policies', { name: 'Mine', permissions: ['events.view'] })).status, 403)
   const hidden = await as('POST', `/users/${olga.user.id}/grants`, { policy_id: all.Owner!.id, scope: 'all' })
   const missing = await as('POST', `/users/${olga.user.id}/grants`, { policy_id: 9999, scope: 'all' })
@@ -329,9 +329,9 @@ test('the main account holds the Owner policy, and nobody can hand out more than
   )
   const blank = await asTess<Issued>('POST', '/users', { name: 'Blank' })
   assert.equal(blank.status, 201)
-  assert.equal((await asTess('POST', `/users/${blank.body.user.id}/token`)).status, 200)
-  assert.equal((await asTess('POST', `/users/${adam.user.id}/token`)).status, 404)
-  assert.equal((await asTess('POST', `/users/${olga.user.id}/token`)).status, 404)
+  assert.equal((await asTess('POST', `/users/${blank.body.user.id}/setup`)).status, 200)
+  assert.equal((await asTess('POST', `/users/${adam.user.id}/setup`)).status, 404)
+  assert.equal((await asTess('POST', `/users/${olga.user.id}/setup`)).status, 404)
   assert.equal((await asTess('DELETE', `/users/${adam.user.id}`)).status, 404)
 })
 
@@ -444,7 +444,7 @@ async function finishAs(app: Hono<AppEnv>, matchId: number, token: string): Prom
   return response.status
 }
 
-test('a host adds a referee to their own event without ever choosing a policy', async () => {
+test('a host adds an existing account as a referee by handle, and cannot create or reset accounts', async () => {
   const harness = setup(4)
   const olga = await person(harness.app, 'Olga')
   const hers = (await call<{ id: number }>(harness.app, 'POST', '/events', { name: 'Hers' }, olga.token)).body.id
@@ -453,48 +453,60 @@ test('a host adds a referee to their own event without ever choosing a policy', 
 
   assert.equal((await asOlga('GET', '/policies')).status, 403)
   assert.equal((await asOlga('GET', '/users')).status, 403)
-  assert.equal((await asOlga('POST', `/events/${EVENT}/referees`, { name: 'Sneak' })).status, 404)
+  assert.equal((await asOlga('POST', `/events/${EVENT}/referees`, { name: 'Olga' })).status, 404)
+  assert.equal(
+    (await asOlga('POST', `/events/${hers}/referees`, { name: 'Rex' })).status,
+    404,
+    'no account, no referee',
+  )
+  assert.equal((await asOlga('POST', `/events/${hers}/referees`, { name: 'Main account' })).status, 404)
 
-  const invited = await asOlga<Issued>('POST', `/events/${hers}/referees`, { name: 'Rex' })
-  assert.equal(invited.status, 201)
-  assert.deepEqual(Object.keys(invited.body.user).sort(), ['id', 'name'])
-  const rex = invited.body.token
-  const asRex = <T>(method: string, path: string, body?: unknown) => call<T>(harness.app, method, path, body, rex)
+  // Rex has an account the owner made, and no access of his own.
+  const rex = await person(harness.app, 'Rex')
+  const people = await call<{ users: Array<{ id: number; grants: Array<{ id: number }> }> }>(
+    harness.app,
+    'GET',
+    '/users',
+  )
+  for (const grant of people.body.users.find((user) => user.id === rex.user.id)?.grants ?? []) {
+    await call(harness.app, 'DELETE', `/users/${rex.user.id}/grants/${grant.id}`)
+  }
 
+  const added = await asOlga<{ user: { id: number; name: string } }>('POST', `/events/${hers}/referees`, {
+    name: 'rex',
+  })
+  assert.equal(added.status, 201)
+  assert.deepEqual(added.body, { user: { id: rex.user.id, name: 'Rex' } }, 'no token or link comes back')
+  assert.equal((await asOlga('POST', `/events/${hers}/referees`, { name: 'Rex' })).status, 409)
+
+  const asRex = <T>(method: string, path: string, body?: unknown) => call<T>(harness.app, method, path, body, rex.token)
   const visible = await asRex<{ events: Array<{ id: number; permissions: string[] }> }>('GET', '/events')
   assert.deepEqual(
     visible.body.events.map((event) => [event.id, event.permissions]),
     [[hers, ['events.view', 'matches.score']]],
   )
   assert.equal((await asRex('POST', '/events', { name: 'Mine' })).status, 403)
-  assert.equal((await asRex('POST', `/events/${hers}/referees`, { name: 'Friend' })).status, 403)
+  assert.equal((await asRex('POST', `/events/${hers}/referees`, { name: 'Olga' })).status, 403)
   assert.equal((await asRex('POST', `/events/${hers}/participants`, { name: 'x' })).status, 403)
-  assert.deepEqual(
-    (await asRex<User & { permissions: string[]; is_owner: boolean }>('GET', '/auth/me')).body.permissions,
-    [],
-  )
 
   const listed = await asOlga<{ referees: Array<{ id: number; name: string }> }>('GET', `/events/${hers}/referees`)
-  assert.deepEqual(listed.body.referees, [{ id: invited.body.user.id, name: 'Rex' }])
+  assert.deepEqual(listed.body.referees, [{ id: rex.user.id, name: 'Rex' }])
+  assert.equal((await asOlga('POST', `/users/${rex.user.id}/setup`)).status, 403, 'a host cannot take over a login')
 
-  const reissued = await asOlga<Issued>('POST', `/events/${hers}/referees/${invited.body.user.id}/token`)
-  assert.equal(reissued.status, 200)
-  assert.equal((await asRex('GET', '/auth/me')).status, 401)
-  assert.equal((await call(harness.app, 'GET', '/auth/me', undefined, reissued.body.token)).status, 200)
-
-  assert.equal((await asOlga('DELETE', `/events/${hers}/referees/${invited.body.user.id}`)).status, 200)
-  assert.equal((await call(harness.app, 'GET', '/auth/me', undefined, reissued.body.token)).status, 401)
+  assert.equal((await asOlga('DELETE', `/events/${hers}/referees/${rex.user.id}`)).status, 200)
   assert.deepEqual((await asOlga<{ referees: unknown[] }>('GET', `/events/${hers}/referees`)).body.referees, [])
+  const after = await asRex<{ total: number }>('GET', '/events')
+  assert.deepEqual([after.status, after.body.total], [200, 0], 'the account stays, without the event')
 })
 
-test('a host cannot reissue or delete a referee who also has access elsewhere', async () => {
+test('a host removes a referee from their event only, whatever access they have elsewhere', async () => {
   const harness = setup(0)
   const all = await policies(harness.app)
   const olga = await person(harness.app, 'Olga')
+  const rex = await person(harness.app, 'Rex')
   const hers = (await call<{ id: number }>(harness.app, 'POST', '/events', { name: 'Hers' }, olga.token)).body.id
-  const invited = await call<Issued>(harness.app, 'POST', `/events/${hers}/referees`, { name: 'Rex' }, olga.token)
-  const rexId = invited.body.user.id
-  const shared = await call(harness.app, 'POST', `/users/${rexId}/grants`, {
+  assert.equal((await call(harness.app, 'POST', `/events/${hers}/referees`, { name: 'Rex' }, olga.token)).status, 201)
+  const shared = await call(harness.app, 'POST', `/users/${rex.user.id}/grants`, {
     policy_id: all.Referee!.id,
     scope: 'event',
     event_id: EVENT,
@@ -502,20 +514,10 @@ test('a host cannot reissue or delete a referee who also has access elsewhere', 
   assert.equal(shared.status, 201)
 
   assert.equal(
-    (await call(harness.app, 'POST', `/events/${hers}/referees/${rexId}/token`, undefined, olga.token)).status,
-    409,
-  )
-  assert.equal(
-    (await call(harness.app, 'DELETE', `/events/${hers}/referees/${rexId}`, undefined, olga.token)).status,
+    (await call(harness.app, 'DELETE', `/events/${hers}/referees/${rex.user.id}`, undefined, olga.token)).status,
     200,
   )
-  const left = await call<{ events: Array<{ id: number }> }>(
-    harness.app,
-    'GET',
-    '/events',
-    undefined,
-    invited.body.token,
-  )
+  const left = await call<{ events: Array<{ id: number }> }>(harness.app, 'GET', '/events', undefined, rex.token)
   assert.deepEqual(
     left.body.events.map((event) => event.id),
     [EVENT],
@@ -547,7 +549,7 @@ test('the site reports its build, answers unknown API paths as JSON and keeps th
   assert.deepEqual([health.status, await health.json()], [200, { ok: true, build: 'abc1234' }])
 
   const anonymous = await site.request('/api/events')
-  assert.deepEqual([anonymous.status, await anonymous.json()], [401, { detail: 'A valid access token is required' }])
+  assert.deepEqual([anonymous.status, await anonymous.json()], [401, { detail: 'Please sign in' }])
 
   const headers = { Authorization: `Bearer ${TOKEN}` }
   assert.equal((await site.request('/api/events', { headers })).status, 200)

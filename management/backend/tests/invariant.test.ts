@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Db } from '../src/db'
 import { NON_DELEGABLE_PERMISSIONS, PERMISSIONS, type Permission } from '../src/types'
-import { EVENT, TOKEN, call, setup } from './helpers'
+import { EVENT, TOKEN, call, createAccount, resetAccount, setup } from './helpers'
 
 function random(seed: number): () => number {
   let state = seed >>> 0
@@ -100,10 +100,8 @@ for (let seed = 1; seed <= 40; seed++) {
       let status = 0
 
       if (kind === 'person') {
-        const response = await call<{ user: { id: number }; token: string }>(
+        const response = await createAccount(
           harness.app,
-          'POST',
-          '/users',
           next() < 0.7 ? { name: `p${step}`, grant } : { name: `p${step}` },
           actor.token,
         )
@@ -122,13 +120,7 @@ for (let seed = 1; seed <= 40; seed++) {
         ).status
       } else if (kind === 'token') {
         touchesPerson = true
-        const response = await call<{ token: string }>(
-          harness.app,
-          'POST',
-          `/users/${targetId}/token`,
-          undefined,
-          actor.token,
-        )
+        const response = await resetAccount(harness.app, targetId, actor.token)
         status = response.status
         const account = accounts.find((entry) => entry.id === targetId)
         if (status === 200 && account) {

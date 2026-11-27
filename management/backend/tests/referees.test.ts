@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import type { Hono } from 'hono'
+import { openDatabase } from '../src/db'
+import type { AppEnv } from '../src/http'
+import { EVENT, call, createAccount, setup } from './helpers'
+
+interface Suggestions {
+  suggestions: Array<{ id: number; name: string; events: string[] }>
+}
+
+async function organizer(app: Hono<AppEnv>, name: string) {
+  const account = await createAccount(app, { name })
+  assert.equal(account.status, 201)
+  const as = <T>(method: string, path: string, body?: unknown) => call<T>(app, method, path, body, account.body.token)
+  const event = async (eventName: string) => (await as<{ id: number }>('POST', '/events', { name: eventName })).body.id
+  return { ...account.body, as, event }
+}
+
+test('one person, one account: a referee is added to several events by handle', async () => {
+  const { app } = setup(0)
+  const olga = await organizer(app, 'Olga')
+  const rex = await createAccount(app, { name: 'Rex' })
+  const spring = await olga.event('Spring')
+  const autumn = await olga.event('Autumn')
+
+  assert.equal((await olga.as('POST', `/events/${spring}/referees`, { name: 'Rex' })).status, 201)
+
+  const offered = await olga.as<Suggestions>('GET', `/events/${autumn}/referees/suggestions`)
+  assert.deepEqual(offered.body.suggestions, [{ id: rex.body.user.id, name: 'Rex', events: ['Spring'] }])
+
+  assert.equal((await olga.as('POST', `/events/${autumn}/referees`, { name: 'REX' })).status, 201)
+  const seen = await call<{ events: Array<{ id: number }> }>(app, 'GET', '/events', undefined, rex.body.token)
+  assert.ok(
+    [spring, autumn].every((id) => seen.body.events.some((event) => event.id === id)),
+    'his one sign-in reaches both events',
+  )
+
+  const after = await olga.as<Suggestions>('GET', `/events/${autumn}/referees/suggestions`)
+  assert.deepEqual(after.body.suggestions, [], 'someone already on the event is not suggested again')
+
+  assert.equal((await olga.as('DELETE', `/events/${spring}/referees/${rex.body.user.id}`)).status, 200)
+  const left = await call<{ events: Array<{ id: number }> }>(app, 'GET', '/events', undefined, rex.body.token)
+  assert.ok(
+    left.body.events.some((event) => event.id === autumn) && !left.body.events.some((event) => event.id === spring),
+    'removing him from one event keeps the other',
+  )
+})
+
+test('suggestions only come from events the organizer manages', async () => {
+  const { app } = setup(0)
+  const olga = await organizer(app, 'Olga')
+  const peter = await organizer(app, 'Peter')
+  await createAccount(app, { name: 'Rex' })
+  const hers = await olga.event('Hers')
+  const his = await peter.event('His')
+
+  assert.equal((await olga.as('POST', `/events/${hers}/referees`, { name: 'Rex' })).status, 201)
+  assert.equal((await call(app, 'POST', `/events/${EVENT}/referees`, { name: 'Rex' })).status, 201)
+  assert.deepEqual((await peter.as<Suggestions>('GET', `/events/${his}/referees/suggestions`)).body.suggestions, [])
+
+  const another = await olga.event('Another')
+  const offered = await olga.as<Suggestions>('GET', `/events/${another}/referees/suggestions`)
+  assert.deepEqual(
+    offered.body.suggestions.map((suggestion) => [suggestion.name, suggestion.events]),
+    [['Rex', ['Hers']]],
+    'the main account’s event is not named to Olga',
+  )
+})
+
+test('a handle is one person, whatever its letter case', async () => {
+  const { app } = setup(0)
+  assert.equal((await createAccount(app, { name: 'Olga' })).status, 201)
+  assert.equal((await createAccount(app, { name: ' olga ' })).status, 409)
+  assert.equal((await createAccount(app, { name: 'main ACCOUNT' })).status, 409)
+})
+
+test('upgrading a database with duplicate names numbers the later ones', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'names-')), 'old.db')
+  const db = openDatabase(path)
+  // Put the database back the way it was before handles became unique.
+  db.exec(`
+    ALTER TABLE events DROP COLUMN deleted_at;
+    ALTER TABLE events DROP COLUMN deleted_by;
+    ALTER TABLE users DROP COLUMN deleted_at;
+    ALTER TABLE users DROP COLUMN deleted_by;
+    DROP INDEX ux_users_name;
+    DROP TABLE sessions;
+    DROP INDEX ux_users_setup_hash;
+    ALTER TABLE users DROP COLUMN password_hash;
+    ALTER TABLE users DROP COLUMN setup_hash;
+    ALTER TABLE users DROP COLUMN setup_expires_at;
+  `)
+  for (const name of ['Dog', 'dog', 'Dog 2', 'Cat']) {
+    db.prepare('INSERT INTO users (name, token_hash) VALUES (?, ?)').run(name, `hash-${name}`)
+  }
+  db.exec('PRAGMA user_version = 2') // before handles were unique
+  db.close()
+
+  const upgraded = openDatabase(path)
+  const names = upgraded
+    .prepare('SELECT name FROM users ORDER BY id')
+    .all()
+    .map((row) => row.name)
+  assert.deepEqual(names, ['Dog', 'dog 2', 'Dog 2 2', 'Cat'])
+  assert.throws(() => upgraded.prepare("INSERT INTO users (name, token_hash) VALUES ('DOG', 'x')").run())
+})

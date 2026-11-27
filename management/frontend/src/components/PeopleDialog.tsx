@@ -9,6 +9,7 @@ import {
 } from '@fluentui/react-components'
 import { useState } from 'react'
 import { vocabulary } from '../vocabulary'
+import { useCan } from '../session'
 import { AccessManager } from './AccessManager'
 
 export interface PeopleDialogProps {
@@ -17,6 +18,8 @@ export interface PeopleDialogProps {
 }
 
 export function PeopleDialog({ open, onClose }: PeopleDialogProps) {
+  // Moderators create accounts and reset passwords here; the owner also has the Owner page.
+  const createsAccounts = useCan()('tokens.issue')
   const [wasOpen, setWasOpen] = useState(open)
   const [openCount, setOpenCount] = useState(0)
   if (open !== wasOpen) {
@@ -38,7 +41,11 @@ export function PeopleDialog({ open, onClose }: PeopleDialogProps) {
       <DialogSurface>
         <DialogBody>
           <DialogTitle>{vocabulary.person.Many}</DialogTitle>
-          <DialogContent>{openCount > 0 && <AccessManager key={openCount} sections={['access']} />}</DialogContent>
+          <DialogContent>
+            {openCount > 0 && (
+              <AccessManager key={openCount} sections={createsAccounts ? ['access', 'accounts'] : ['access']} />
+            )}
+          </DialogContent>
           <DialogActions>
             <Button appearance="secondary" onClick={onClose}>
               Done

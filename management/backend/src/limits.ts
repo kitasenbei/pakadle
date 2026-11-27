@@ -1,5 +1,7 @@
 export const LIMITS = {
   name_length: 100,
+  password_min: 10,
+  password_max: 200,
   description_length: 500,
   round_name_length: 50,
   link_length: 255,

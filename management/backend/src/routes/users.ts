@@ -2,11 +2,31 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { type Db, transaction } from '../db'
 import { AppError } from '../errors'
-import { type AppContext, type AppEnv, parseBody, parseId, requireEveryGlobal, requireGlobal } from '../http'
+import {
+  type AppContext,
+  type AppEnv,
+  parseBody,
+  parseId,
+  requireEveryGlobal,
+  requireGlobal,
+  requireRoot,
+} from '../http'
 import { LIMITS } from '../limits'
 import { canActOn, deleteGrant, findGrant, getGrant, grantablePolicies, insertGrant, listGrants } from '../store/access'
+import { issueSetup } from '../store/auth'
 import { getEvent } from '../store/events'
-import { countEventsOwnedBy, deleteUser, getUser, insertUser, listUsers, newToken, setUserToken } from '../store/users'
+import {
+  countEventsOwnedBy,
+  deleteUser,
+  getUser,
+  insertUser,
+  isHandleTaken,
+  isTrashedUser,
+  listTrashedUsers,
+  listUsers,
+  restoreUser,
+  trashUser,
+} from '../store/users'
 import { GRANT_SCOPES, type Grant, type Policy, type User } from '../types'
 
 const grantSchema = z.object({
@@ -19,6 +39,10 @@ const userCreateSchema = z.object({
   name: z.string().trim().min(1).max(LIMITS.name_length),
   grant: grantSchema.optional(),
 })
+
+function setupJson(setup: { code: string; expiresAt: string }) {
+  return { code: setup.code, expires_at: setup.expiresAt }
+}
 
 export function userRoutes(db: Db): Hono<AppEnv> {
   const router = new Hono<AppEnv>()
@@ -73,30 +97,33 @@ export function userRoutes(db: Db): Hono<AppEnv> {
   router.post('/', requireEveryGlobal(db, 'people.manage', 'tokens.issue'), async (c) => {
     const actor = c.get('user')
     const data = await parseBody(c, userCreateSchema)
+    if (isHandleTaken(db, data.name)) {
+      throw new AppError(409, `The handle ${data.name} is taken`)
+    }
     const fallback = grantablePolicies(db, actor).find((policy) => policy.name === 'Organizer')
     const grant = data.grant ?? (fallback ? { policy_id: fallback.id, scope: 'own' as const } : null)
     if (grant) {
       requireGrantablePolicy(actor, grant.policy_id)
     }
-    const token = newToken()
-    const created = transaction(db, () => {
-      const user = insertUser(db, { name: data.name, token })
+    const { created, setup } = transaction(db, () => {
+      const user = insertUser(db, { name: data.name })
       if (grant) {
         addGrant(actor, user, grant)
       }
-      return user
+      return { created: user, setup: issueSetup(db, user.id) }
     })
-    return c.json({ user: { id: created.id, name: created.name }, token }, 201)
+    return c.json({ user: { id: created.id, name: created.name }, setup: setupJson(setup) }, 201)
   })
 
-  router.post('/:id/token', issuesTokens, (c) => {
+  // A new one-time link for choosing a password. It signs the person out and clears their old
+  // password, so it doubles as "lock this account" if a password may have leaked.
+  router.post('/:id/setup', issuesTokens, (c) => {
     const user = requireTarget(c)
     if (user.is_root) {
-      throw new AppError(400, 'The built-in account token is set by the ADMIN_TOKEN setting')
+      throw new AppError(400, 'The main account changes its own password, or signs in with its recovery key')
     }
-    const token = newToken()
-    setUserToken(db, user.id, token)
-    return c.json({ user: { id: user.id, name: user.name }, token })
+    const setup = issueSetup(db, user.id)
+    return c.json({ user: { id: user.id, name: user.name }, setup: setupJson(setup) })
   })
 
   router.delete('/:id', managesPeople, (c) => {
@@ -108,8 +135,37 @@ export function userRoutes(db: Db): Hono<AppEnv> {
     if (owned > 0) {
       throw new AppError(409, `${user.name} still owns ${owned} event${owned === 1 ? '' : 's'}. Delete those first.`)
     }
-    deleteUser(db, user.id)
-    return c.json({ message: 'Person removed' })
+    trashUser(db, user.id, c.get('user').id)
+    return c.json({ message: 'Person moved to the trash' })
+  })
+
+  router.get('/trash', requireRoot(), (c) => c.json({ users: listTrashedUsers(db) }))
+
+  const trashedId = (c: AppContext): number => {
+    const id = parseId(c, 'Person not found')
+    if (!isTrashedUser(db, id)) {
+      throw new AppError(404, 'Person not found in the trash')
+    }
+    return id
+  }
+
+  router.post('/:id/restore', requireRoot(), (c) => {
+    const id = trashedId(c)
+    restoreUser(db, id)
+    return c.json({ message: 'Person restored' })
+  })
+
+  router.delete('/:id/forever', requireRoot(), (c) => {
+    const id = trashedId(c)
+    const owned = countEventsOwnedBy(db, id, true)
+    if (owned > 0) {
+      throw new AppError(
+        409,
+        `They still own ${owned} event${owned === 1 ? '' : 's'}, counting the trash. Delete those for good first.`,
+      )
+    }
+    deleteUser(db, id)
+    return c.json({ message: 'Person deleted for good' })
   })
 
   router.post('/:id/grants', managesPeople, async (c) => {

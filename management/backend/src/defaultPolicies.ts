@@ -23,4 +23,11 @@ export const DEFAULT_POLICIES: DefaultPolicy[] = [
   { name: 'Administrator', system_key: null, permissions: [...HOSTING, 'people.manage'] },
   { name: 'Organizer', system_key: null, permissions: HOSTING },
   { name: 'Viewer', system_key: null, permissions: ['events.view'] },
+  // Runs the community: onboards people (accounts and their access) and can step into any event.
+  // Only the owner can hand it out, since its account permissions cannot be delegated.
+  {
+    name: 'Pakadle Moderation',
+    system_key: null,
+    permissions: [...HOSTING, 'people.manage', 'tokens.issue'],
+  },
 ]

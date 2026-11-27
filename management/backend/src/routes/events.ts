@@ -1,9 +1,9 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
-import { type Db, transaction } from '../db'
+import type { Db } from '../db'
 import { AppError } from '../errors'
-import { type AppContext, type AppEnv, parseBody, requireEvent, requireGlobal } from '../http'
+import { type AppContext, type AppEnv, parseBody, parseId, requireEvent, requireGlobal, requireRoot } from '../http'
 import { LIMITS } from '../limits'
 import { generateStages } from '../services/generation'
 import {
@@ -11,6 +11,7 @@ import {
   eventPermissions,
   insertGrant,
   listEventReferees,
+  listGrants,
   listGrantsOf,
   systemPolicy,
 } from '../store/access'
@@ -19,13 +20,17 @@ import {
   getEvent,
   getEventBackground,
   insertEvent,
+  isTrashedEvent,
   listEventSummaries,
+  listTrashedEvents,
+  restoreEvent,
   setEventBackground,
+  trashEvent,
   updateEvent,
 } from '../store/events'
 import { insertParticipant, listParticipants } from '../store/participants'
 import { deleteAllStages, insertStage, listStageSummaries } from '../store/stages'
-import { countEventsOwnedBy, deleteUser, getUser, insertUser, newToken, setUserToken } from '../store/users'
+import { findUserByName, getUser } from '../store/users'
 import { EVENT_COLORS, type Event, NON_DELEGABLE_PERMISSIONS, PLACEMENTS, type User } from '../types'
 import { participantCreateSchema } from './participants'
 import { stageSchema } from './stages'
@@ -59,6 +64,8 @@ function imageType(data: Uint8Array): string | null {
 export function eventRoutes(db: Db): Hono<AppEnv> {
   const router = new Hono<AppEnv>()
 
+  router.get('/trash', requireRoot(), (c) => c.json({ events: listTrashedEvents(db) }))
+
   router.get('/', (c) => {
     const user = c.get('user')
     const events = listEventSummaries(db, null)
@@ -84,9 +91,29 @@ export function eventRoutes(db: Db): Hono<AppEnv> {
     return c.json(getEvent(db, event.id))
   })
 
+  // Deleting moves the event to the main account's trash, where it can be restored.
   router.delete('/:id', (c) => {
-    deleteEvent(db, requireEvent(db, c, 'events.delete').id)
-    return c.json({ message: 'Event deleted successfully' })
+    trashEvent(db, requireEvent(db, c, 'events.delete').id, c.get('user').id)
+    return c.json({ message: 'Event moved to the trash' })
+  })
+
+  const trashedId = (c: AppContext): number => {
+    const id = parseId(c, 'Event not found')
+    if (!isTrashedEvent(db, id)) {
+      throw new AppError(404, 'Event not found in the trash')
+    }
+    return id
+  }
+
+  router.post('/:id/restore', requireRoot(), (c) => {
+    const id = trashedId(c)
+    restoreEvent(db, id)
+    return c.json(getEvent(db, id))
+  })
+
+  router.delete('/:id/forever', requireRoot(), (c) => {
+    deleteEvent(db, trashedId(c))
+    return c.json({ message: 'Event deleted for good' })
   })
 
   router.get('/:id/background', (c) => {
@@ -142,6 +169,28 @@ export function eventRoutes(db: Db): Hono<AppEnv> {
     return c.json({ referees: listEventReferees(db, event.id) })
   })
 
+  // People who referee the actor's other events, offered while typing a handle.
+  router.get('/:id/referees/suggestions', (c) => {
+    const event = requireEvent(db, c, 'referees.manage')
+    const actor = c.get('user')
+    const policy = systemPolicy(db, 'referee')
+    const here = new Set(listEventReferees(db, event.id).map((referee) => referee.id))
+    const eventsOf = new Map<number, string[]>()
+    for (const grant of listGrants(db)) {
+      if (grant.policy_id !== policy.id || grant.scope !== 'event' || grant.event_id === null) continue
+      const other = getEvent(db, grant.event_id)
+      if (here.has(grant.user_id) || !other || !eventPermissions(db, actor, other).includes('referees.manage')) continue
+      eventsOf.set(grant.user_id, [...(eventsOf.get(grant.user_id) ?? []), other.name])
+    }
+    const suggestions = [...eventsOf.entries()].flatMap(([id, events]) => {
+      const person = getUser(db, id)
+      return person ? [{ id: person.id, name: person.name, events }] : []
+    })
+    return c.json({ suggestions })
+  })
+
+  // Referees are existing accounts added by handle. Only people who may create accounts make
+  // handles (on the People page), so organizers cannot mint accounts or learn anyone's password.
   router.post('/:id/referees', async (c) => {
     const event = requireEvent(db, c, 'referees.manage')
     const data = await parseBody(c, refereeSchema)
@@ -153,54 +202,33 @@ export function eventRoutes(db: Db): Hono<AppEnv> {
     if (!policy.permissions.every((permission) => held.includes(permission))) {
       throw new AppError(403, 'A referee would be allowed more than your own access to this event')
     }
-    const token = newToken()
-    const user = transaction(db, () => {
-      const created = insertUser(db, { name: data.name, token, invited_by: actor.id })
-      insertGrant(db, {
-        user_id: created.id,
-        policy_id: policy.id,
-        scope: 'event',
-        event_id: event.id,
-        granted_by: actor.id,
-      })
-      return created
-    })
-    return c.json({ user: { id: user.id, name: user.name }, token }, 201)
-  })
-
-  router.post('/:id/referees/:userId/token', (c) => {
-    const event = requireEvent(db, c, 'referees.manage')
-    const referee = refereeOf(c, event)
-    const actor = c.get('user')
-    const policy = systemPolicy(db, 'referee')
-    const elsewhere = listGrantsOf(db, referee.id).some((grant) => {
-      const other = grant.event_id === null ? null : getEvent(db, grant.event_id)
-      const manageable = other !== null && eventPermissions(db, actor, other).includes('referees.manage')
-      return grant.policy_id !== policy.id || grant.scope !== 'event' || !manageable
-    })
-    if (elsewhere || referee.is_root) {
-      throw new AppError(409, `${referee.name} has access beyond your events, so only the owner can issue their token`)
+    const person = findUserByName(db, data.name)
+    if (!person || person.is_root) {
+      throw new AppError(404, `No one has the handle ${data.name}`)
     }
-    const token = newToken()
-    setUserToken(db, referee.id, token)
-    return c.json({ user: { id: referee.id, name: referee.name }, token })
+    if (listEventReferees(db, event.id).some((referee) => referee.id === person.id)) {
+      throw new AppError(409, `${person.name} already referees this event`)
+    }
+    insertGrant(db, {
+      user_id: person.id,
+      policy_id: policy.id,
+      scope: 'event',
+      event_id: event.id,
+      granted_by: actor.id,
+    })
+    return c.json({ user: { id: person.id, name: person.name } }, 201)
   })
 
+  // Takes away this event's access only; the account itself stays.
   router.delete('/:id/referees/:userId', (c) => {
     const event = requireEvent(db, c, 'referees.manage')
     const referee = refereeOf(c, event)
     const policy = systemPolicy(db, 'referee')
-    transaction(db, () => {
-      for (const grant of listGrantsOf(db, referee.id)) {
-        if (grant.policy_id === policy.id && grant.scope === 'event' && grant.event_id === event.id) {
-          deleteGrant(db, grant.id)
-        }
+    for (const grant of listGrantsOf(db, referee.id)) {
+      if (grant.policy_id === policy.id && grant.scope === 'event' && grant.event_id === event.id) {
+        deleteGrant(db, grant.id)
       }
-      const unused = listGrantsOf(db, referee.id).length === 0 && countEventsOwnedBy(db, referee.id) === 0
-      if (referee.invited_by !== null && unused) {
-        deleteUser(db, referee.id)
-      }
-    })
+    }
     return c.json({ message: 'Referee removed' })
   })
 
