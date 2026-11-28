@@ -45,6 +45,7 @@ import { usePagedSearch } from '../hooks/usePagedSearch'
 import { usePolled } from '../hooks/usePolled'
 import { useCan, useSession } from '../session'
 import { settings } from '../settings'
+import { thumbnailUrl } from '../thumbnail'
 import { vocabulary } from '../vocabulary'
 import type { EventInput, EventSummary } from '../types'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -296,7 +297,7 @@ function EventCard({ event, showOwner, onOpen, onEdit, onDelete }: EventCardProp
         {event.has_background ? (
           <img
             className={styles.thumb}
-            src={`/api/events/${event.id}/thumbnail?v=${encodeURIComponent(event.background_updated_at ?? '')}`}
+            src={thumbnailUrl(event)}
             style={{ objectPosition: `${event.image_focus_x}% ${event.image_focus_y}%` }}
             alt=""
           />
