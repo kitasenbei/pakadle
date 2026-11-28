@@ -258,3 +258,52 @@ export function listEventReferees(db: Db, eventId: number): Array<{ id: number; 
 export function listGrantsOf(db: Db, userId: number): Grant[] {
   return listGrants(db).filter((grant) => grant.user_id === userId)
 }
+
+export interface RefereeSuggestion {
+  id: number
+  name: string
+  // The most recent of the actor's events they referee, and how many there are in all.
+  latest_event: string
+  event_count: number
+}
+
+// People who referee other events the actor manages referees on, and not this one yet. One query
+// whatever the size of the site; names starting with the search come first.
+export function searchRefereeSuggestions(
+  db: Db,
+  actor: User,
+  eventId: number,
+  query: { search: string; offset: number; limit: number },
+): { suggestions: RefereeSuggestion[]; total: number } {
+  const escaped = query.search.replace(/[\\%_]/g, (character) => `\\${character}`)
+  const from = `FROM grants g
+    JOIN policies p ON p.id = g.policy_id AND p.system_key = 'referee'
+    JOIN users u ON u.id = g.user_id AND u.deleted_at IS NULL AND u.is_root = 0
+    JOIN events e ON e.id = g.event_id AND e.deleted_at IS NULL
+    WHERE g.scope = 'event' AND e.id <> :event AND u.name LIKE :contains ESCAPE '\\'
+      AND u.id NOT IN (
+        SELECT here.user_id FROM grants here JOIN policies hp ON hp.id = here.policy_id
+        WHERE here.scope = 'event' AND here.event_id = :event AND hp.system_key = 'referee')
+      AND (:root = 1 OR EXISTS (
+        SELECT 1 FROM grants mine JOIN policy_permissions mp ON mp.policy_id = mine.policy_id
+        WHERE mine.user_id = :actor AND mp.permission = 'referees.manage'
+          AND (mine.scope = 'all' OR (mine.scope = 'own' AND e.owner_id = :actor)
+            OR (mine.scope = 'event' AND mine.event_id = e.id))))`
+  const params = { event: eventId, contains: `%${escaped}%`, root: actor.is_root ? 1 : 0, actor: actor.id }
+  const total = Number(db.prepare(`SELECT COUNT(DISTINCT u.id) AS total ${from}`).get(params)?.total ?? 0)
+  // SQLite takes e.name from the row with the highest grant id: the most recent event.
+  const suggestions = db
+    .prepare(
+      `SELECT u.id, u.name, e.name AS latest_event, MAX(g.id) AS latest, COUNT(DISTINCT e.id) AS event_count ${from}
+      GROUP BY u.id ORDER BY u.name LIKE :prefix ESCAPE '\\' DESC, u.name COLLATE NOCASE, u.id
+      LIMIT :limit OFFSET :offset`,
+    )
+    .all({ ...params, prefix: `${escaped}%`, limit: query.limit, offset: query.offset })
+    .map((row) => ({
+      id: Number(row.id),
+      name: String(row.name),
+      latest_event: String(row.latest_event),
+      event_count: Number(row.event_count),
+    }))
+  return { suggestions, total }
+}

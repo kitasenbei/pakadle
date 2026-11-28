@@ -67,7 +67,9 @@ const remove: RequestInit = { method: 'DELETE' }
 export interface RefereeSuggestion {
   id: number
   name: string
-  events: string[]
+  // The most recent of your events they referee, and how many in all.
+  latest_event: string
+  event_count: number
 }
 
 export interface TrashedEvent {
@@ -235,8 +237,14 @@ export const api = {
 
   getReferees: (eventId: number) =>
     request<{ referees: Array<{ id: number; name: string }> }>(`/events/${eventId}/referees`),
-  getRefereeSuggestions: (eventId: number) =>
-    request<{ suggestions: RefereeSuggestion[] }>(`/events/${eventId}/referees/suggestions`),
+  getRefereeSuggestions: (eventId: number, query: { search: string; page: number; limit: number }) =>
+    request<{ suggestions: RefereeSuggestion[]; total: number }>(
+      `/events/${eventId}/referees/suggestions?${new URLSearchParams({
+        search: query.search,
+        page: String(query.page),
+        limit: String(query.limit),
+      })}`,
+    ),
   // Adds an existing account by its handle; organizers cannot create accounts.
   addReferee: (eventId: number, name: string) =>
     request<{ user: { id: number; name: string } }>(`/events/${eventId}/referees`, json('POST', { name })),

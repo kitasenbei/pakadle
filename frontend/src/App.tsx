@@ -414,11 +414,16 @@ function Workspace({ eventId, onBack, onSignOut }: WorkspaceProps) {
                   </Tooltip>
                 )}
               </div>
-              {can('referees.manage') && (
-                <Tooltip content={vocabulary.referee.Many} relationship="label">
-                  <Button icon={<GavelRegular />} onClick={() => setRefereesOpen(true)} />
-                </Tooltip>
-              )}
+              {can('referees.manage') &&
+                (isNarrow ? (
+                  <Tooltip content={vocabulary.referee.Many} relationship="label">
+                    <Button icon={<GavelRegular />} onClick={() => setRefereesOpen(true)} />
+                  </Tooltip>
+                ) : (
+                  <Button icon={<GavelRegular />} onClick={() => setRefereesOpen(true)}>
+                    {vocabulary.referee.Many}
+                  </Button>
+                ))}
               <SignOutButton onSignOut={onSignOut} />
             </div>
           </div>
