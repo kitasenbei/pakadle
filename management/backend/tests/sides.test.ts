@@ -127,3 +127,16 @@ test('a hand-made match needs at least one participant', async () => {
   assert.equal((await create({ slot_count: 2, participant_ids: [1, null] })).status, 201)
   assert.equal(allMatches(harness.db).length, 1)
 })
+
+test('a generated bracket takes no hand-made matches', async () => {
+  const harness = setup(4)
+  await generate(harness.app, 'single_elimination')
+  const bracket = Object.values(await stages(harness.app))[0]!
+  const before = allMatches(harness.db).length
+  const create = await call(harness.app, 'POST', `/stages/${bracket.id}/matches`, {
+    slot_count: 2,
+    participant_ids: [1, 2],
+  })
+  assert.equal(create.status, 409)
+  assert.equal(allMatches(harness.db).length, before, 'nothing was added')
+})

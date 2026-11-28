@@ -31,6 +31,10 @@ export function stageRoutes(db: Db): Hono<AppEnv> {
 
   router.post('/:id/matches', async (c) => {
     const stage = requireStage(db, c, 'stages.manage')
+    // A generated bracket wires each match to the next; a loose match there would lead nowhere.
+    if (stage.format !== null) {
+      throw new AppError(409, 'Matches are added by hand only in stages you build yourself')
+    }
     const data = await parseBody(c, matchCreateSchema)
     if (data.participant_ids.every((id) => id === null)) {
       throw new AppError(400, 'A match needs at least one participant')
