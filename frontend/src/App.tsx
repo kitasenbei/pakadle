@@ -1,6 +1,7 @@
 import {
   Button,
   FluentProvider,
+  Hamburger,
   MessageBar,
   MessageBarBody,
   Spinner,
@@ -18,6 +19,7 @@ import { api, setUnauthorizedHandler } from './api'
 import { AddParticipantDialog } from './components/AddParticipantDialog'
 import { BackgroundMenu } from './components/BackgroundMenu'
 import { EventsCatalogue } from './components/EventsCatalogue'
+import { EventsDrawer } from './components/EventsDrawer'
 import { ImageFocusDialog } from './components/ImageFocusDialog'
 import { JoinScreen, LoginScreen, SetupScreen } from './components/LoginScreen'
 import { AvailabilityScreen } from './components/AvailabilityScreen'
@@ -276,16 +278,18 @@ function useRoute(): [Route, (path: string) => void] {
 interface WorkspaceProps {
   eventId: number
   onBack: () => void
+  onOpenEvent: (eventId: number) => void
   onSignOut: () => void
 }
 
-function Workspace({ eventId, onBack, onSignOut }: WorkspaceProps) {
+function Workspace({ eventId, onBack, onOpenEvent, onSignOut }: WorkspaceProps) {
   const styles = useStyles()
   const [stageId, setStageId] = useState<number | null>(null)
   const [participantsOpen, setParticipantsOpen] = useState(false)
   const [addingParticipants, setAddingParticipants] = useState(false)
   const [addingStage, setAddingStage] = useState(false)
   const [refereesOpen, setRefereesOpen] = useState(false)
+  const [eventsOpen, setEventsOpen] = useState(false)
   const [tabSlot, setTabSlot] = useState<HTMLElement | null>(null)
   const [tabEndSlot, setTabEndSlot] = useState<HTMLElement | null>(null)
   const isNarrow = useMediaQuery(`(max-width: ${settings.narrowBreakpoint}px)`)
@@ -384,6 +388,9 @@ function Workspace({ eventId, onBack, onSignOut }: WorkspaceProps) {
                 aria-label={participantsOpen ? `Back to ${vocabulary.stage.many}` : `All ${vocabulary.event.many}`}
                 onClick={participantsOpen ? () => setParticipantsOpen(false) : onBack}
               />
+              <Tooltip content={vocabulary.event.Many} relationship="label">
+                <Hamburger aria-expanded={eventsOpen} onClick={() => setEventsOpen(true)} />
+              </Tooltip>
               <Text weight="semibold" className={styles.eventName}>
                 {event.data.name}
               </Text>
@@ -488,6 +495,12 @@ function Workspace({ eventId, onBack, onSignOut }: WorkspaceProps) {
           />
           <NewStageDialog open={addingStage} onCreate={createStage} onClose={() => setAddingStage(false)} />
           <RefereesDialog open={refereesOpen} eventId={eventId} onClose={() => setRefereesOpen(false)} />
+          <EventsDrawer
+            open={eventsOpen}
+            currentId={eventId}
+            onOpenEvent={onOpenEvent}
+            onClose={() => setEventsOpen(false)}
+          />
         </div>
       </FluentProvider>
     </EventAccessProvider>
@@ -499,7 +512,15 @@ function SignedIn({ onSignOut }: { onSignOut: () => void }) {
   const { isOwner } = useSession()
   const toCatalogue = () => navigate('')
   if (route.page === 'event') {
-    return <Workspace key={route.eventId} eventId={route.eventId} onBack={toCatalogue} onSignOut={onSignOut} />
+    return (
+      <Workspace
+        key={route.eventId}
+        eventId={route.eventId}
+        onBack={toCatalogue}
+        onOpenEvent={(id) => navigate(`events/${id}`)}
+        onSignOut={onSignOut}
+      />
+    )
   }
   if (route.page === 'owner' && isOwner) {
     return <OwnerPage onBack={toCatalogue} onSignOut={onSignOut} />

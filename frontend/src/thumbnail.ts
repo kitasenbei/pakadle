@@ -26,3 +26,8 @@ export async function makeThumbnail(file: Blob): Promise<Blob> {
     bitmap.close()
   }
 }
+
+/** Where the small copy of an event's image is served; the version busts the cache when the image changes. */
+export function thumbnailUrl(event: { id: number; background_updated_at: string | null }): string {
+  return `/api/events/${event.id}/thumbnail?v=${encodeURIComponent(event.background_updated_at ?? '')}`
+}
