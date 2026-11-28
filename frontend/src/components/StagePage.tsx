@@ -246,6 +246,7 @@ export function StagePage({
         )}
       {tabEndSlot !== null &&
         stage !== null &&
+        stage.format === null &&
         hasMatches &&
         managesStages &&
         createPortal(addMatch(stage, 'subtle'), tabEndSlot)}
@@ -263,7 +264,7 @@ export function StagePage({
           <Title3>No {vocabulary.match.many} yet</Title3>
           {!canAddMatch && <Body1 className={styles.emptyNote}>{needsParticipants}</Body1>}
           {canAddMatch
-            ? stage !== null && managesStages && addMatch(stage, 'primary')
+            ? stage !== null && stage.format === null && managesStages && addMatch(stage, 'primary')
             : can('participants.manage') && addParticipants}
         </Card>
       )}
