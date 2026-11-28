@@ -10,7 +10,7 @@ import {
   makeStyles,
   tokens,
 } from '@fluentui/react-components'
-import { AddRegular, PeopleAddRegular, TrophyRegular } from '@fluentui/react-icons'
+import { AddRegular, PeopleAddRegular } from '@fluentui/react-icons'
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from '../api'
@@ -57,9 +57,10 @@ const useStyles = makeStyles({
     justifyContent: 'center',
     gap: tokens.spacingHorizontalS,
   },
-  emptyIcon: {
-    fontSize: '48px',
-    color: tokens.colorBrandForeground1,
+  // Keeps the room the icon used to take, so the title doesn't sit tight against the top.
+  emptySpace: {
+    display: 'block',
+    height: '48px',
   },
   // Sits on the event color, so it is solid white with the accent color, like the header buttons.
   tabAction: {
@@ -203,7 +204,7 @@ export function StagePage({
     const registered = participants.filter((participant) => participant.is_registered).length
     return (
       <Card className={styles.empty}>
-        <TrophyRegular className={styles.emptyIcon} />
+        <span className={styles.emptySpace} aria-hidden />
         <Title3>No {vocabulary.stage.many} yet</Title3>
         <Body1 className={styles.emptyNote}>
           {registered >= 2

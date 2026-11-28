@@ -159,7 +159,7 @@ export function RegistrationCard({ eventId, embedded = false }: { eventId: numbe
           />
         </Field>
       )}
-      {current.open && current.limit !== null && (
+      {!embedded && current.open && current.limit !== null && (
         <Caption1 className={styles.muted}>
           {current.participants} of {current.limit} spots taken
         </Caption1>
