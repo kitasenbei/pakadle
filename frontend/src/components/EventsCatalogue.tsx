@@ -68,12 +68,17 @@ const useStyles = makeStyles({
     flexDirection: 'column',
     gap: tokens.spacingVerticalL,
   },
+  // On a phone the buttons wrap onto a second centered row instead of running off the screen.
   footer: {
     marginTop: 'auto',
     display: 'flex',
+    flexWrap: 'wrap',
     justifyContent: 'center',
     gap: tokens.spacingHorizontalS,
     paddingTop: tokens.spacingVerticalL,
+    '& > button': {
+      whiteSpace: 'nowrap',
+    },
   },
   grid: {
     display: 'grid',

@@ -64,10 +64,20 @@ const useStyles = makeStyles({
     borderRadius: tokens.borderRadiusMedium,
     boxShadow: tokens.shadow4,
   },
+  // Badges wrap under the name instead of squeezing it.
   name: {
-    display: 'inline-flex',
+    display: 'flex',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: tokens.spacingHorizontalS,
+    columnGap: tokens.spacingHorizontalS,
+    rowGap: tokens.spacingVerticalXXS,
+  },
+  // On a phone the other columns keep their size and the table scrolls sideways, so names stay readable.
+  table: {
+    minWidth: '480px',
+  },
+  nameColumn: {
+    minWidth: '160px',
   },
   // Solid white like the match cards, so names and toggles read cleanly over the event's image.
   tableWrap: {
@@ -162,10 +172,10 @@ export function ParticipantsPanel({ eventId, participants, onChanged }: Particip
         />
       )}
       <div className={styles.tableWrap}>
-        <Table aria-label={vocabulary.participant.Many}>
+        <Table className={styles.table} aria-label={vocabulary.participant.Many}>
           <TableHeader>
             <TableRow>
-              <TableHeaderCell>{vocabulary.participant.One}</TableHeaderCell>
+              <TableHeaderCell className={styles.nameColumn}>{vocabulary.participant.One}</TableHeaderCell>
               {discordRegistration && <TableHeaderCell className={styles.timeColumn}>Availability</TableHeaderCell>}
               <TableHeaderCell className={styles.statusColumn}>Registered</TableHeaderCell>
               <TableHeaderCell className={styles.actionColumn} />
