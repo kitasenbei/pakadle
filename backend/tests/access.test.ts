@@ -562,3 +562,29 @@ test('the site reports its build, answers unknown API paths as JSON and keeps th
   const missing = await site.request('/api/nothing-here', { headers })
   assert.deepEqual([missing.status, await missing.json()], [404, { detail: 'Not found' }])
 })
+
+test('the event list gets a small thumbnail, and a new image drops the old one', async () => {
+  const harness = setup(0)
+  const headers = { Authorization: `Bearer ${TOKEN}` }
+  const image = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9, 9, 9, 9])
+  const small = new Uint8Array([0xff, 0xd8, 0xff, 1, 2])
+  const thumbnail = `/api/events/${EVENT}/thumbnail`
+  const background = `/api/events/${EVENT}/background`
+  const read = async () => new Uint8Array(await (await harness.app.request(thumbnail, { headers })).arrayBuffer())
+
+  assert.equal((await harness.app.request(thumbnail, { method: 'PUT', headers, body: small })).status, 409)
+  await harness.app.request(background, { method: 'PUT', headers, body: image })
+  assert.deepEqual(await read(), image, 'the full image stands in until there is a thumbnail')
+
+  assert.equal((await harness.app.request(thumbnail, { method: 'PUT', headers, body: 'nope' })).status, 415)
+  const big = new Uint8Array(300 * 1024).fill(0xff)
+  assert.equal((await harness.app.request(thumbnail, { method: 'PUT', headers, body: big })).status, 413)
+  assert.equal((await harness.app.request(thumbnail, { method: 'PUT', headers, body: small })).status, 200)
+  assert.deepEqual(await read(), small)
+  assert.equal((await harness.app.request(thumbnail)).status, 401)
+
+  await harness.app.request(background, { method: 'PUT', headers, body: image })
+  assert.deepEqual(await read(), image, 'a new image drops the old thumbnail')
+  await harness.app.request(background, { method: 'DELETE', headers })
+  assert.equal((await harness.app.request(thumbnail, { headers })).status, 404)
+})
