@@ -87,6 +87,8 @@ test('upgrading a database with duplicate names numbers the later ones', () => {
     DROP TABLE player_sessions;
     ALTER TABLE events DROP COLUMN image_focus_x;
     ALTER TABLE events DROP COLUMN image_focus_y;
+    ALTER TABLE events DROP COLUMN thumbnail;
+    ALTER TABLE events DROP COLUMN thumbnail_type;
     DROP INDEX ux_participants_availability_code;
     ALTER TABLE participants DROP COLUMN availability_code;
     ALTER TABLE participants DROP COLUMN availability;

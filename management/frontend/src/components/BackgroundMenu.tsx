@@ -4,6 +4,7 @@ import { type ChangeEvent, useRef, useState } from 'react'
 import { api } from '../api'
 import { useNotify } from '../hooks/useNotify'
 import { useSession } from '../session'
+import { makeThumbnail } from '../thumbnail'
 
 export interface BackgroundMenuProps {
   eventId: number
@@ -39,7 +40,13 @@ export function BackgroundMenu({ eventId, hasBackground, onChanged }: Background
       notify.error(`The image must be ${limits.background_bytes / 1024 / 1024} MB or smaller`)
       return
     }
-    void run(() => api.uploadEventBackground(eventId, file))
+    void run(async () => {
+      await api.uploadEventBackground(eventId, file)
+      // Without a thumbnail the list shows the full image, so a failure here costs nothing else.
+      await makeThumbnail(file)
+        .then((thumbnail) => api.uploadEventThumbnail(eventId, thumbnail))
+        .catch(() => undefined)
+    })
   }
 
   return (

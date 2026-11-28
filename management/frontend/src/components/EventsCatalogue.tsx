@@ -296,7 +296,7 @@ function EventCard({ event, showOwner, onOpen, onEdit, onDelete }: EventCardProp
         {event.has_background ? (
           <img
             className={styles.thumb}
-            src={`/api/events/${event.id}/background?v=${encodeURIComponent(event.background_updated_at ?? '')}`}
+            src={`/api/events/${event.id}/thumbnail?v=${encodeURIComponent(event.background_updated_at ?? '')}`}
             style={{ objectPosition: `${event.image_focus_x}% ${event.image_focus_y}%` }}
             alt=""
           />

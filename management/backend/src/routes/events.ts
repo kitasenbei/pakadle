@@ -19,12 +19,14 @@ import {
   deleteEvent,
   getEvent,
   getEventBackground,
+  getEventThumbnail,
   insertEvent,
   isTrashedEvent,
   listEventSummaries,
   listTrashedEvents,
   restoreEvent,
   setEventBackground,
+  setEventThumbnail,
   trashEvent,
   updateEvent,
 } from '../store/events'
@@ -181,6 +183,41 @@ export function eventRoutes(db: Db): Hono<AppEnv> {
       }
       setEventBackground(db, event.id, { data, type })
       return c.json(getEvent(db, event.id))
+    },
+  )
+
+  router.get('/:id/thumbnail', (c) => {
+    const thumbnail = getEventThumbnail(db, requireEvent(db, c, 'events.view').id)
+    if (!thumbnail) {
+      throw new AppError(404, 'This event has no background image')
+    }
+    return c.body(new Uint8Array(thumbnail.data), 200, {
+      'Content-Type': thumbnail.type,
+      'Cache-Control': 'private, no-cache',
+      'X-Content-Type-Options': 'nosniff',
+    })
+  })
+
+  router.put(
+    '/:id/thumbnail',
+    bodyLimit({
+      maxSize: LIMITS.thumbnail_bytes,
+      onError: () => {
+        throw new AppError(413, 'The thumbnail is too large')
+      },
+    }),
+    async (c) => {
+      const event = requireEvent(db, c, 'events.edit')
+      if (!getEventBackground(db, event.id)) {
+        throw new AppError(409, 'This event has no background image')
+      }
+      const data = new Uint8Array(await c.req.arrayBuffer())
+      const type = imageType(data)
+      if (type === null) {
+        throw new AppError(415, 'The image must be a PNG, JPEG or WebP file')
+      }
+      setEventThumbnail(db, event.id, { data, type })
+      return c.json({ message: 'Thumbnail saved' })
     },
   )
 

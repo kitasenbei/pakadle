@@ -298,6 +298,14 @@ function ambassadors(db: Db): void {
   addMissingDefaultPolicies(db)
 }
 
+// A small copy of each event's image for the event list, which otherwise loads the full image.
+function thumbnails(db: Db): void {
+  db.exec(`
+    ALTER TABLE events ADD COLUMN thumbnail BLOB;
+    ALTER TABLE events ADD COLUMN thumbnail_type TEXT;
+  `)
+}
+
 const MIGRATIONS: Array<(db: Db) => void> = [
   baseline,
   addEventColor,
@@ -311,6 +319,7 @@ const MIGRATIONS: Array<(db: Db) => void> = [
   playerSessions,
   organizerBans,
   ambassadors,
+  thumbnails,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length

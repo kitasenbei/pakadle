@@ -230,6 +230,8 @@ export const api = {
   uploadEventBackground: (id: number, file: Blob) =>
     request<EventDetails>(`/events/${id}/background`, { method: 'PUT', body: file }),
   deleteEventBackground: (id: number) => request<EventDetails>(`/events/${id}/background`, remove),
+  uploadEventThumbnail: (id: number, file: Blob) =>
+    request<unknown>(`/events/${id}/thumbnail`, { method: 'PUT', body: file }),
 
   getReferees: (eventId: number) =>
     request<{ referees: Array<{ id: number; name: string }> }>(`/events/${eventId}/referees`),

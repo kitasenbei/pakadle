@@ -122,10 +122,23 @@ export function getEventBackground(db: Db, id: number): EventBackground | null {
   return { data: row.background, type: row.background_type }
 }
 
+// A new or removed image also drops its thumbnail, so the list never shows the old picture.
 export function setEventBackground(db: Db, id: number, background: EventBackground | null): void {
-  db.prepare(`UPDATE events SET background = ?, background_type = ?, background_updated_at = ${NOW} WHERE id = ?`).run(
-    background?.data ?? null,
-    background?.type ?? null,
-    id,
-  )
+  db.prepare(
+    `UPDATE events SET background = ?, background_type = ?, background_updated_at = ${NOW},
+      thumbnail = NULL, thumbnail_type = NULL WHERE id = ?`,
+  ).run(background?.data ?? null, background?.type ?? null, id)
+}
+
+// The small copy for the event list, or the full image while there is none yet.
+export function getEventThumbnail(db: Db, id: number): EventBackground | null {
+  const row = db.prepare('SELECT thumbnail, thumbnail_type FROM events WHERE id = ?').get(id)
+  if (row && row.thumbnail instanceof Uint8Array && typeof row.thumbnail_type === 'string') {
+    return { data: row.thumbnail, type: row.thumbnail_type }
+  }
+  return getEventBackground(db, id)
+}
+
+export function setEventThumbnail(db: Db, id: number, thumbnail: EventBackground): void {
+  db.prepare('UPDATE events SET thumbnail = ?, thumbnail_type = ? WHERE id = ?').run(thumbnail.data, thumbnail.type, id)
 }
