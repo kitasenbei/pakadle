@@ -11,8 +11,8 @@ import {
   eventPermissions,
   insertGrant,
   listEventReferees,
-  listGrants,
   listGrantsOf,
+  searchRefereeSuggestions,
   systemPolicy,
 } from '../store/access'
 import {
@@ -242,24 +242,14 @@ export function eventRoutes(db: Db): Hono<AppEnv> {
     return c.json({ referees: listEventReferees(db, event.id) })
   })
 
-  // People who referee the actor's other events, offered while typing a handle.
+  // People who referee the actor's other events: the first few while typing a handle, or a page of
+  // the full list. Searched on the server, so it costs the same however big the site gets.
   router.get('/:id/referees/suggestions', (c) => {
     const event = requireEvent(db, c, 'referees.manage')
-    const actor = c.get('user')
-    const policy = systemPolicy(db, 'referee')
-    const here = new Set(listEventReferees(db, event.id).map((referee) => referee.id))
-    const eventsOf = new Map<number, string[]>()
-    for (const grant of listGrants(db)) {
-      if (grant.policy_id !== policy.id || grant.scope !== 'event' || grant.event_id === null) continue
-      const other = getEvent(db, grant.event_id)
-      if (here.has(grant.user_id) || !other || !eventPermissions(db, actor, other).includes('referees.manage')) continue
-      eventsOf.set(grant.user_id, [...(eventsOf.get(grant.user_id) ?? []), other.name])
-    }
-    const suggestions = [...eventsOf.entries()].flatMap(([id, events]) => {
-      const person = getUser(db, id)
-      return person ? [{ id: person.id, name: person.name, events }] : []
-    })
-    return c.json({ suggestions })
+    const search = (c.req.query('search') ?? '').trim().slice(0, 100)
+    const limit = Math.min(50, Math.max(1, Number.parseInt(c.req.query('limit') ?? '8', 10) || 8))
+    const page = Math.max(0, Number.parseInt(c.req.query('page') ?? '0', 10) || 0)
+    return c.json(searchRefereeSuggestions(db, c.get('user'), event.id, { search, offset: page * limit, limit }))
   })
 
   // Referees are existing accounts added by handle. Only people who may create accounts make

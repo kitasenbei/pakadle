@@ -19,10 +19,13 @@ export function ListSearch({
   value,
   placeholder,
   onChange,
+  onSubmit,
 }: {
   value: string
   placeholder: string
   onChange: (value: string) => void
+  // When given, the search runs on Enter instead of with every key.
+  onSubmit?: () => void
 }) {
   const styles = useStyles()
   return (
@@ -32,6 +35,12 @@ export function ListSearch({
       placeholder={placeholder}
       aria-label={placeholder}
       onChange={(_, data) => onChange(data.value)}
+      onKeyDown={(event) => {
+        if (onSubmit && event.key === 'Enter') {
+          event.preventDefault()
+          onSubmit()
+        }
+      }}
     />
   )
 }

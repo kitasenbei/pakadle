@@ -9,7 +9,8 @@ import type { AppEnv } from '../src/http'
 import { EVENT, call, createAccount, setup } from './helpers'
 
 interface Suggestions {
-  suggestions: Array<{ id: number; name: string; events: string[] }>
+  suggestions: Array<{ id: number; name: string; latest_event: string; event_count: number }>
+  total: number
 }
 
 async function organizer(app: Hono<AppEnv>, name: string) {
@@ -30,7 +31,9 @@ test('one person, one account: a referee is added to several events by handle', 
   assert.equal((await olga.as('POST', `/events/${spring}/referees`, { name: 'Rex' })).status, 201)
 
   const offered = await olga.as<Suggestions>('GET', `/events/${autumn}/referees/suggestions`)
-  assert.deepEqual(offered.body.suggestions, [{ id: rex.body.user.id, name: 'Rex', events: ['Spring'] }])
+  assert.deepEqual(offered.body.suggestions, [
+    { id: rex.body.user.id, name: 'Rex', latest_event: 'Spring', event_count: 1 },
+  ])
 
   assert.equal((await olga.as('POST', `/events/${autumn}/referees`, { name: 'REX' })).status, 201)
   const seen = await call<{ events: Array<{ id: number }> }>(app, 'GET', '/events', undefined, rex.body.token)
@@ -65,10 +68,45 @@ test('suggestions only come from events the organizer manages', async () => {
   const another = await olga.event('Another')
   const offered = await olga.as<Suggestions>('GET', `/events/${another}/referees/suggestions`)
   assert.deepEqual(
-    offered.body.suggestions.map((suggestion) => [suggestion.name, suggestion.events]),
-    [['Rex', ['Hers']]],
+    offered.body.suggestions.map((suggestion) => [suggestion.name, suggestion.latest_event, suggestion.event_count]),
+    [['Rex', 'Hers', 1]],
     'the main account’s event is not named to Olga',
   )
+})
+
+test('referee suggestions are searched and paged on the server', async () => {
+  const { app } = setup(0)
+  const olga = await organizer(app, 'Olga')
+  const first = await olga.event('First')
+  const second = await olga.event('Second')
+  const here = await olga.event('Here')
+  for (const name of ['Ann', 'Bea', 'Cal', 'Dan', 'Eve', 'Fay', 'Gus', 'Hal', 'Ivy', 'Jo', 'Kim', 'Abe_1']) {
+    await createAccount(app, { name })
+    await olga.as('POST', `/events/${first}/referees`, { name })
+  }
+  await olga.as('POST', `/events/${second}/referees`, { name: 'Bea' })
+  const get = async (query: string) =>
+    (await olga.as<Suggestions>('GET', `/events/${here}/referees/suggestions${query}`)).body
+
+  const opening = await get('')
+  assert.equal(opening.suggestions.length, 8, 'eight at first')
+  assert.equal(opening.total, 12)
+  const bea = opening.suggestions.find((suggestion) => suggestion.name === 'Bea')
+  assert.deepEqual([bea?.latest_event, bea?.event_count], ['Second', 2], 'the latest event, and how many in all')
+
+  assert.deepEqual(
+    (await get('?search=a')).suggestions.map((suggestion) => suggestion.name).slice(0, 2),
+    ['Abe_1', 'Ann'],
+    'names starting with the search come first',
+  )
+  assert.deepEqual(
+    (await get('?search=_')).suggestions.map((suggestion) => suggestion.name),
+    ['Abe_1'],
+    'no wildcards',
+  )
+  const pageTwo = await get('?limit=5&page=2')
+  assert.deepEqual([pageTwo.suggestions.length, pageTwo.total], [2, 12])
+  assert.equal((await get('?search=nobody')).total, 0)
 })
 
 test('a handle is one person, whatever its letter case', async () => {
