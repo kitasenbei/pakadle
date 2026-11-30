@@ -12,13 +12,16 @@ const PUBLIC = 'https://management.example'
 // Stands in for Discord: hands out a token for any code and answers /users/@me with `player`.
 function fakeDiscord(player: { id: string; username: string; global_name: string | null; avatar: string | null }) {
   const calls: string[] = []
-  const fetch = (async (input: string | URL | Request) => {
-    const url = String(input)
-    calls.push(url)
+  const answer = (url: string): Response => {
     if (url.endsWith('/api/oauth2/token')) return Response.json({ access_token: 'discord-access' })
     if (url.endsWith('/api/users/@me')) return Response.json(player)
     if (url.endsWith('/api/oauth2/token/revoke')) return new Response(null, { status: 200 })
     return new Response(null, { status: 404 })
+  }
+  const fetch = ((input: string | URL | Request) => {
+    const url = input instanceof Request ? input.url : input.toString()
+    calls.push(url)
+    return Promise.resolve(answer(url))
   }) as typeof globalThis.fetch
   return { fetch, calls }
 }
@@ -81,8 +84,8 @@ test('a player registers with Discord and waits for the organizer, with no accou
     listed.body.participants[0]?.avatar_url,
     'https://cdn.discordapp.com/avatars/80351110224678912/abc123.png?size=64',
   )
-  assert.ok(!('discord_id' in (listed.body.participants[0] ?? {})))
-  assert.equal(Number(db.prepare('SELECT COUNT(*) AS n FROM users').get()?.n), 1, 'still only the main account')
+  assert.ok(listed.body.participants.every((participant) => !('discord_id' in participant)))
+  assert.equal(Number(db.$client.prepare('SELECT COUNT(*) AS n FROM users').get()?.n), 1, 'still only the main account')
 
   const again = await registerThroughDiscord(app, code)
   assert.equal(again.location, `${PUBLIC}/#/register/${code}/already`)

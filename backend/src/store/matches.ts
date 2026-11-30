@@ -1,63 +1,76 @@
-import { type Db, type Row, type SqlValue, toSql, updateRow } from '../db'
-import { discordAvatarUrl } from './participants'
+import { type SQL, and, asc, count, eq, gte, inArray, sql } from 'drizzle-orm'
+import type { Db } from '../db'
+import { advancements, events, matchSlots, matches, now, participants, stages } from '../schema'
 import type { Advancement, Match, MatchSlot, MatchStatus } from '../types'
+import { discordAvatarUrl } from './participants'
 
-type MatchRow = Omit<Match, 'slots' | 'advancements'>
-
-function toMatchRow(row: Row): MatchRow {
-  return {
-    ...(row as unknown as MatchRow),
-    is_completed: row.is_completed === 1,
-    is_bye: row.is_bye === 1,
-  }
+const matchColumns = {
+  id: matches.id,
+  stage_id: matches.stageId,
+  round_name: matches.roundName,
+  match_status: matches.matchStatus,
+  is_completed: matches.isCompleted,
+  is_bye: matches.isBye,
+  scheduled_time: matches.scheduledTime,
+  match_link: matches.matchLink,
+  referee_name: matches.refereeName,
+  forfeit_reason: matches.forfeitReason,
+  rematch_of_match_id: matches.rematchOfMatchId,
+  rematch_if_winner_of_match_id: matches.rematchIfWinnerOfMatchId,
+  created_at: matches.createdAt,
+  updated_at: matches.updatedAt,
 }
 
-function toSlot(row: Row): MatchSlot {
-  return {
-    slot: Number(row.slot),
-    participant_id: row.participant_id === null ? null : Number(row.participant_id),
-    participant_name: typeof row.participant_name === 'string' ? row.participant_name : null,
-    avatar_url:
-      typeof row.discord_id === 'string' && row.show_avatar === 1
-        ? discordAvatarUrl(row.discord_id, typeof row.discord_avatar === 'string' ? row.discord_avatar : null)
-        : null,
-    score: row.score === null ? null : Number(row.score),
-    placing: row.placing === null ? null : Number(row.placing),
-    forfeited: row.forfeited === 1,
-  }
-}
-
-function attach(db: Db, rows: MatchRow[], where: string, params: SqlValue[]): Match[] {
+function attach(db: Db, rows: Array<Omit<Match, 'slots' | 'advancements'>>, where: SQL | undefined): Match[] {
+  const scope = db.select({ id: matches.id }).from(matches).where(where)
   const slots = new Map<number, MatchSlot[]>()
-  const advancements = new Map<number, Advancement[]>()
-  const scope = `SELECT id FROM matches ${where}`
-  for (const row of db
-    .prepare(
-      `SELECT ms.*, p.name AS participant_name, p.discord_id, p.discord_avatar,
-        (SELECT e.discord_avatars FROM events e WHERE e.id = p.event_id) AS show_avatar
-      FROM match_slots ms
-      LEFT JOIN participants p ON p.id = ms.participant_id
-      WHERE ms.match_id IN (${scope})
-      ORDER BY ms.match_id, ms.slot`,
-    )
-    .all(...params)) {
-    const matchId = Number(row.match_id)
-    slots.set(matchId, [...(slots.get(matchId) ?? []), toSlot(row)])
+  const rules = new Map<number, Advancement[]>()
+  const slotRows = db
+    .select({
+      matchId: matchSlots.matchId,
+      slot: matchSlots.slot,
+      participantId: matchSlots.participantId,
+      score: matchSlots.score,
+      placing: matchSlots.placing,
+      forfeited: matchSlots.forfeited,
+      participantName: participants.name,
+      discordId: participants.discordId,
+      discordAvatar: participants.discordAvatar,
+      showAvatar:
+        sql`(SELECT ${events.discordAvatars} FROM ${events} WHERE ${events.id} = ${participants.eventId})`.mapWith(
+          Boolean,
+        ),
+    })
+    .from(matchSlots)
+    .leftJoin(participants, eq(participants.id, matchSlots.participantId))
+    .where(inArray(matchSlots.matchId, scope))
+    .orderBy(asc(matchSlots.matchId), asc(matchSlots.slot))
+    .all()
+  for (const row of slotRows) {
+    const slot: MatchSlot = {
+      slot: row.slot,
+      participant_id: row.participantId,
+      participant_name: row.participantName,
+      avatar_url: row.discordId !== null && row.showAvatar ? discordAvatarUrl(row.discordId, row.discordAvatar) : null,
+      score: row.score,
+      placing: row.placing,
+      forfeited: row.forfeited,
+    }
+    slots.set(row.matchId, [...(slots.get(row.matchId) ?? []), slot])
   }
-  for (const row of db
-    .prepare(`SELECT * FROM advancements WHERE source_match_id IN (${scope}) ORDER BY source_match_id, placing`)
-    .all(...params)) {
-    const matchId = Number(row.source_match_id)
-    advancements.set(matchId, [
-      ...(advancements.get(matchId) ?? []),
-      { placing: Number(row.placing), target_match_id: Number(row.target_match_id) },
+  const ruleRows = db
+    .select()
+    .from(advancements)
+    .where(inArray(advancements.sourceMatchId, scope))
+    .orderBy(asc(advancements.sourceMatchId), asc(advancements.placing))
+    .all()
+  for (const row of ruleRows) {
+    rules.set(row.sourceMatchId, [
+      ...(rules.get(row.sourceMatchId) ?? []),
+      { placing: row.placing, target_match_id: row.targetMatchId },
     ])
   }
-  return rows.map((row) => ({
-    ...row,
-    slots: slots.get(row.id) ?? [],
-    advancements: advancements.get(row.id) ?? [],
-  }))
+  return rows.map((row) => ({ ...row, slots: slots.get(row.id) ?? [], advancements: rules.get(row.id) ?? [] }))
 }
 
 interface MatchFilter {
@@ -66,27 +79,20 @@ interface MatchFilter {
 }
 
 export function listMatches(db: Db, filter: MatchFilter): Match[] {
-  const conditions: string[] = []
-  const params: SqlValue[] = []
-  if (filter.eventId !== undefined) {
-    conditions.push('stage_id IN (SELECT id FROM stages WHERE event_id = ?)')
-    params.push(filter.eventId)
-  }
-  if (filter.stageId !== undefined) {
-    conditions.push('stage_id = ?')
-    params.push(filter.stageId)
-  }
-  const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
-  const rows = db
-    .prepare(`SELECT * FROM matches ${where} ORDER BY id`)
-    .all(...params)
-    .map(toMatchRow)
-  return attach(db, rows, where, params)
+  const where = and(
+    filter.eventId === undefined
+      ? undefined
+      : inArray(matches.stageId, db.select({ id: stages.id }).from(stages).where(eq(stages.eventId, filter.eventId))),
+    filter.stageId === undefined ? undefined : eq(matches.stageId, filter.stageId),
+  )
+  const rows = db.select(matchColumns).from(matches).where(where).orderBy(asc(matches.id)).all()
+  return attach(db, rows, where)
 }
 
 export function getMatch(db: Db, id: number): Match | null {
-  const row = db.prepare('SELECT * FROM matches WHERE id = ?').get(id)
-  return row ? (attach(db, [toMatchRow(row)], 'WHERE id = ?', [id])[0] ?? null) : null
+  const where = eq(matches.id, id)
+  const row = db.select(matchColumns).from(matches).where(where).get()
+  return row ? (attach(db, [row], where)[0] ?? null) : null
 }
 
 export interface NewMatch {
@@ -100,24 +106,23 @@ export interface NewMatch {
 }
 
 export function insertMatch(db: Db, match: NewMatch): Match {
-  const result = db
-    .prepare(
-      `INSERT INTO matches (stage_id, round_name, scheduled_time, referee_name, rematch_of_match_id)
-      VALUES (?, ?, ?, ?, ?)`,
-    )
-    .run(
-      match.stage_id,
-      match.round_name ?? null,
-      match.scheduled_time ?? null,
-      match.referee_name ?? null,
-      match.rematch_of_match_id ?? null,
-    )
-  const id = Number(result.lastInsertRowid)
-  const participants = match.participant_ids ?? []
-  const slotCount = Math.max(match.slot_count ?? 2, participants.length)
-  const insertSlot = db.prepare('INSERT INTO match_slots (match_id, slot, participant_id) VALUES (?, ?, ?)')
+  const { id } = db
+    .insert(matches)
+    .values({
+      stageId: match.stage_id,
+      roundName: match.round_name ?? null,
+      scheduledTime: match.scheduled_time ?? null,
+      refereeName: match.referee_name ?? null,
+      rematchOfMatchId: match.rematch_of_match_id ?? null,
+    })
+    .returning({ id: matches.id })
+    .get()
+  const seated = match.participant_ids ?? []
+  const slotCount = Math.max(match.slot_count ?? 2, seated.length)
   for (let slot = 0; slot < slotCount; slot++) {
-    insertSlot.run(id, slot, participants[slot] ?? null)
+    db.insert(matchSlots)
+      .values({ matchId: id, slot, participantId: seated[slot] ?? null })
+      .run()
   }
   return getMatch(db, id) as Match
 }
@@ -135,7 +140,24 @@ export interface MatchFields {
 }
 
 export function updateMatchFields(db: Db, id: number, fields: MatchFields): void {
-  updateRow(db, 'matches', id, { ...fields })
+  const changes = {
+    roundName: fields.round_name,
+    matchStatus: fields.match_status,
+    isCompleted: fields.is_completed,
+    isBye: fields.is_bye,
+    scheduledTime: fields.scheduled_time,
+    matchLink: fields.match_link,
+    refereeName: fields.referee_name,
+    forfeitReason: fields.forfeit_reason,
+    rematchIfWinnerOfMatchId: fields.rematch_if_winner_of_match_id,
+  }
+  if (Object.values(changes).every((value) => value === undefined)) {
+    return
+  }
+  db.update(matches)
+    .set({ ...changes, updatedAt: now })
+    .where(eq(matches.id, id))
+    .run()
 }
 
 export interface SlotFields {
@@ -146,46 +168,61 @@ export interface SlotFields {
 }
 
 export function updateSlot(db: Db, matchId: number, slot: number, fields: SlotFields): void {
-  const entries = Object.entries(fields).filter(
-    (entry): entry is [string, number | boolean | null] => entry[1] !== undefined,
-  )
-  if (entries.length === 0) {
+  const changes = {
+    participantId: fields.participant_id,
+    score: fields.score,
+    placing: fields.placing,
+    forfeited: fields.forfeited,
+  }
+  if (Object.values(changes).every((value) => value === undefined)) {
     return
   }
-  db.prepare(
-    `UPDATE match_slots SET ${entries.map(([column]) => `${column} = ?`).join(', ')} WHERE match_id = ? AND slot = ?`,
-  ).run(...entries.map(([, value]) => toSql(value)), matchId, slot)
+  db.update(matchSlots)
+    .set(changes)
+    .where(and(eq(matchSlots.matchId, matchId), eq(matchSlots.slot, slot)))
+    .run()
 }
 
 export function setSlotCount(db: Db, matchId: number, slotCount: number): void {
-  const current = Number(
-    db.prepare('SELECT COUNT(*) AS total FROM match_slots WHERE match_id = ?').get(matchId)?.total ?? 0,
-  )
-  const insertSlot = db.prepare('INSERT INTO match_slots (match_id, slot) VALUES (?, ?)')
+  const current =
+    db.select({ total: count() }).from(matchSlots).where(eq(matchSlots.matchId, matchId)).get()?.total ?? 0
   for (let slot = current; slot < slotCount; slot++) {
-    insertSlot.run(matchId, slot)
+    db.insert(matchSlots).values({ matchId, slot }).run()
   }
-  db.prepare('DELETE FROM match_slots WHERE match_id = ? AND slot >= ?').run(matchId, slotCount)
+  db.delete(matchSlots)
+    .where(and(eq(matchSlots.matchId, matchId), gte(matchSlots.slot, slotCount)))
+    .run()
 }
 
 export function addAdvancement(db: Db, sourceMatchId: number, placing: number, targetMatchId: number): void {
-  db.prepare('INSERT INTO advancements (source_match_id, placing, target_match_id) VALUES (?, ?, ?)').run(
-    sourceMatchId,
-    placing,
-    targetMatchId,
-  )
+  db.insert(advancements).values({ sourceMatchId, placing, targetMatchId }).run()
 }
 
 export function deleteMatch(db: Db, id: number): void {
-  db.prepare('DELETE FROM matches WHERE id = ?').run(id)
+  db.delete(matches).where(eq(matches.id, id)).run()
 }
 
 export function findRematch(db: Db, matchId: number): Match | null {
-  const row = db.prepare('SELECT id FROM matches WHERE rematch_of_match_id = ? ORDER BY id LIMIT 1').get(matchId)
-  return row ? getMatch(db, Number(row.id)) : null
+  const row = db
+    .select({ id: matches.id })
+    .from(matches)
+    .where(eq(matches.rematchOfMatchId, matchId))
+    .orderBy(asc(matches.id))
+    .limit(1)
+    .get()
+  return row ? getMatch(db, row.id) : null
 }
 
 export function eventIdOfStage(db: Db, stageId: number): number | null {
-  const row = db.prepare('SELECT event_id FROM stages WHERE id = ?').get(stageId)
-  return row ? Number(row.event_id) : null
+  return db.select({ eventId: stages.eventId }).from(stages).where(eq(stages.id, stageId)).get()?.eventId ?? null
+}
+
+export function finishedFeeders(db: Db, targetMatchId: number): Array<{ match: Match; placing: number }> {
+  return db
+    .select({ id: advancements.sourceMatchId, placing: advancements.placing })
+    .from(advancements)
+    .innerJoin(matches, eq(matches.id, advancements.sourceMatchId))
+    .where(and(eq(advancements.targetMatchId, targetMatchId), eq(matches.isCompleted, true)))
+    .all()
+    .map((row) => ({ match: getMatch(db, row.id) as Match, placing: row.placing }))
 }

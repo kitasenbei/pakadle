@@ -1,8 +1,16 @@
 import { type Db, transaction } from '../db'
 import { AppError, ProgressionError } from '../errors'
-import { deleteMatch, findRematch, getMatch, insertMatch, updateMatchFields, updateSlot } from '../store/matches'
-import { updateParticipant } from '../store/participants'
-import { refreshStageCompletion } from '../store/stages'
+import {
+  deleteMatch,
+  findRematch,
+  getMatch,
+  insertMatch,
+  listMatches,
+  updateMatchFields,
+  updateSlot,
+} from '../store/matches'
+import { getParticipant, updateParticipant } from '../store/participants'
+import { listStageSummaries, refreshStageCompletion } from '../store/stages'
 import type { Match, ProgressionResult } from '../types'
 
 function participantAt(match: Match, placing: number): number | null {
@@ -21,7 +29,7 @@ function staysWithoutAdvancing(match: Match): number[] {
     .map((slot) => slot.participant_id as number)
 }
 
-export function completeBye(db: Db, match: Match): void {
+function completeBye(db: Db, match: Match): void {
   const entrant = match.slots.find((slot) => slot.participant_id !== null)
   if (!entrant) {
     return
@@ -31,13 +39,85 @@ export function completeBye(db: Db, match: Match): void {
   progressMatch(db, getMatch(db, match.id) as Match)
 }
 
+// How many participants can still reach each match: those seated, plus one for each unfinished
+// feeder that will have someone at the placing it sends here.
+export function reachable(matches: Match[]): (match: Match) => number {
+  const feeders = new Map<number, Array<{ source: Match; placing: number }>>()
+  for (const source of matches) {
+    for (const rule of source.advancements) {
+      feeders.set(rule.target_match_id, [
+        ...(feeders.get(rule.target_match_id) ?? []),
+        { source, placing: rule.placing },
+      ])
+    }
+  }
+  const known = new Map<number, number>()
+  const count = (match: Match): number => {
+    const cached = known.get(match.id)
+    if (cached !== undefined) {
+      return cached
+    }
+    const seated = match.slots.filter((slot) => slot.participant_id !== null).length
+    const arriving = (feeders.get(match.id) ?? []).filter(
+      ({ source, placing }) => !source.is_completed && count(source) >= placing,
+    ).length
+    known.set(match.id, seated + arriving)
+    return seated + arriving
+  }
+  return count
+}
+
+// A generated match is a bye exactly while one participant can reach it. Edits change who can
+// reach what, so this runs after each one and turns byes into matches to play and back.
+export function settleByes(db: Db, eventId: number): void {
+  const generated = new Set(
+    listStageSummaries(db, eventId)
+      .filter((stage) => stage.format !== null)
+      .map((stage) => stage.id),
+  )
+  const inScope = () => listMatches(db, { eventId }).filter((match) => generated.has(match.stage_id))
+  // Each pass settles one match, and a match changes at most twice (bye lost, then gained again).
+  for (let pass = 0, limit = 3 * inScope().length + 1; pass < limit; pass++) {
+    const matches = inScope()
+    const count = reachable(matches)
+    const seatedOne = (match: Match) => match.slots.some((slot) => slot.participant_id !== null)
+    const lost = matches.find((match) => match.is_bye && count(match) !== 1)
+    if (lost) {
+      reopenBye(db, lost)
+      continue
+    }
+    const bye = matches.find(
+      (match) => !match.is_completed && count(match) === 1 && (!match.is_bye || seatedOne(match)),
+    )
+    if (!bye) {
+      return
+    }
+    updateMatchFields(db, bye.id, { is_bye: true })
+    if (seatedOne(bye)) {
+      completeBye(db, getMatch(db, bye.id) as Match)
+    }
+  }
+  throw new Error(`Byes in event ${eventId} did not settle`)
+}
+
+function reopenBye(db: Db, match: Match): void {
+  retractProgression(db, match)
+  for (const slot of match.slots) {
+    updateSlot(db, match.id, slot.slot, { placing: null, score: null, forfeited: false })
+  }
+  updateMatchFields(db, match.id, { is_bye: false, is_completed: false, match_status: 'scheduled' })
+  refreshStageCompletion(db, match.stage_id)
+}
+
 function seat(db: Db, matchId: number, participantId: number): boolean {
   const target = getMatch(db, matchId)
   if (!target) {
     return false
   }
   if (target.slots.some((slot) => slot.participant_id === participantId)) {
-    return true
+    throw new ProgressionError(
+      `${getParticipant(db, participantId)?.name ?? 'This participant'} is already in ${label(target)}`,
+    )
   }
   const free = target.slots.find((slot) => slot.participant_id === null)
   if (!free) {

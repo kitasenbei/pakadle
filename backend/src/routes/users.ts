@@ -1,17 +1,16 @@
 import { Hono, type MiddlewareHandler } from 'hono'
-import { z } from 'zod'
 import { type Db, transaction } from '../db'
 import { AppError } from '../errors'
 import {
   type AppContext,
   type AppEnv,
-  parseBody,
   parseId,
   requireEveryGlobal,
   requireGlobal,
   requireRoot,
+  validate,
 } from '../http'
-import { LIMITS } from '../limits'
+import { type GrantInput, grantSchema, inviteSchema, renameSchema, userCreateSchema } from '@pakadle/shared'
 import {
   canActOn,
   deleteGrant,
@@ -39,25 +38,7 @@ import {
   restoreUser,
   trashUser,
 } from '../store/users'
-import { GRANT_SCOPES, type Grant, type Policy, type User } from '../types'
-
-const grantSchema = z.object({
-  policy_id: z.number().int().positive(),
-  scope: z.enum(GRANT_SCOPES),
-  event_id: z.number().int().positive().nullable().optional(),
-})
-
-const handle = z.string().trim().min(1).max(LIMITS.name_length)
-
-const userCreateSchema = z.object({
-  name: handle,
-  grant: grantSchema.optional(),
-})
-
-const renameSchema = z.object({ name: handle })
-
-// Without grant the new account organizes its own events; grant null means it starts with no access.
-const inviteSchema = z.object({ grant: grantSchema.nullable().optional() })
+import type { Grant, Policy, User } from '../types'
 
 function setupJson(setup: { code: string; expiresAt: string }) {
   return { code: setup.code, expires_at: setup.expiresAt }
@@ -86,7 +67,7 @@ export function userRoutes(db: Db): Hono<AppEnv> {
   }
 
   // The access an invite or a new account starts with, checked against what the actor may hand out.
-  const startingAccess = (actor: User, input: z.infer<typeof grantSchema> | null | undefined): InviteAccess | null => {
+  const startingAccess = (actor: User, input: GrantInput | null | undefined): InviteAccess | null => {
     if (input === null) {
       return null
     }
@@ -103,7 +84,7 @@ export function userRoutes(db: Db): Hono<AppEnv> {
     return { policy_id: policy.id, scope: chosen.scope, event_id: eventId }
   }
 
-  const addGrant = (actor: User, user: User, input: z.infer<typeof grantSchema>): Grant => {
+  const addGrant = (actor: User, user: User, input: GrantInput): Grant => {
     if (user.is_root) {
       throw new AppError(400, 'The built-in account already has full access')
     }
@@ -154,8 +135,8 @@ export function userRoutes(db: Db): Hono<AppEnv> {
   }
 
   // Invites: one-time links that become an account when used, with a handle the person picks.
-  router.post('/invites', invites, async (c) => {
-    const data = await parseBody(c, inviteSchema)
+  router.post('/invites', invites, validate(inviteSchema), (c) => {
+    const data = c.req.valid('json')
     const actor = c.get('user')
     const held = globalPermissions(db, actor)
     const createsAnyAccount = held.includes('people.manage') && held.includes('tokens.issue')
@@ -184,9 +165,9 @@ export function userRoutes(db: Db): Hono<AppEnv> {
   })
 
   // Fixing a handle. The main account may rename itself; nobody else may rename it.
-  router.put('/:id', managesPeople, async (c) => {
+  router.put('/:id', managesPeople, validate(renameSchema), (c) => {
     const user = requireTarget(c)
-    const data = await parseBody(c, renameSchema)
+    const data = c.req.valid('json')
     if (isHandleTaken(db, data.name, user.id)) {
       throw new AppError(409, `The handle ${data.name} is taken`)
     }
@@ -194,9 +175,9 @@ export function userRoutes(db: Db): Hono<AppEnv> {
     return c.json({ user: { id: user.id, name: data.name } })
   })
 
-  router.post('/', createsAccounts, async (c) => {
+  router.post('/', createsAccounts, validate(userCreateSchema), (c) => {
     const actor = c.get('user')
-    const data = await parseBody(c, userCreateSchema)
+    const data = c.req.valid('json')
     if (isHandleTaken(db, data.name)) {
       throw new AppError(409, `The handle ${data.name} is taken`)
     }
@@ -271,9 +252,9 @@ export function userRoutes(db: Db): Hono<AppEnv> {
     return c.json({ message: 'Person deleted for good' })
   })
 
-  router.post('/:id/grants', managesPeople, async (c) => {
+  router.post('/:id/grants', managesPeople, validate(grantSchema), (c) => {
     const user = requireTarget(c)
-    const data = await parseBody(c, grantSchema)
+    const data = c.req.valid('json')
     return c.json(addGrant(c.get('user'), user, data), 201)
   })
 

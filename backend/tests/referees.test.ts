@@ -120,7 +120,8 @@ test('upgrading a database with duplicate names numbers the later ones', () => {
   const path = join(mkdtempSync(join(tmpdir(), 'names-')), 'old.db')
   const db = openDatabase(path)
   // Put the database back the way it was before handles became unique.
-  db.exec(`
+  db.$client.exec(`
+    ALTER TABLE events DROP COLUMN player_limit;
     DROP TABLE bans;
     DROP TABLE player_sessions;
     ALTER TABLE events DROP COLUMN image_focus_x;
@@ -155,16 +156,16 @@ test('upgrading a database with duplicate names numbers the later ones', () => {
     ALTER TABLE users DROP COLUMN setup_expires_at;
   `)
   for (const name of ['Dog', 'dog', 'Dog 2', 'Cat']) {
-    db.prepare('INSERT INTO users (name, token_hash) VALUES (?, ?)').run(name, `hash-${name}`)
+    db.$client.prepare('INSERT INTO users (name, token_hash) VALUES (?, ?)').run(name, `hash-${name}`)
   }
-  db.exec('PRAGMA user_version = 2') // before handles were unique
-  db.close()
+  db.$client.exec('PRAGMA user_version = 2') // before handles were unique
+  db.$client.close()
 
   const upgraded = openDatabase(path)
-  const names = upgraded
+  const names = upgraded.$client
     .prepare('SELECT name FROM users ORDER BY id')
     .all()
     .map((row) => row.name)
   assert.deepEqual(names, ['Dog', 'dog 2', 'Dog 2 2', 'Cat'])
-  assert.throws(() => upgraded.prepare("INSERT INTO users (name, token_hash) VALUES ('DOG', 'x')").run())
+  assert.throws(() => upgraded.$client.prepare("INSERT INTO users (name, token_hash) VALUES ('DOG', 'x')").run())
 })

@@ -2,10 +2,11 @@ import { type Context, Hono } from 'hono'
 import type { Db } from '../db'
 import { AppError } from '../errors'
 import type { AppEnv } from '../http'
-import { LIMITS } from '../limits'
+import { LIMITS } from '@pakadle/shared'
 import { isBanned } from '../store/bans'
 import { getEvent, getEventBackground } from '../store/events'
-import { addDiscordParticipant, findRegistrationByCode } from '../store/registration'
+import { findRegistrationByCode } from '../store/registration'
+import { signUpWithDiscord } from '../services/roster'
 import { type DiscordAnswer, type DiscordOptions, discordSignIn } from './discord'
 
 export type RegistrationOptions = DiscordOptions
@@ -50,7 +51,7 @@ export function registrationRoutes(
       return c.redirect(page(code, 'unavailable'))
     }
     const name = (answer.user.global_name || answer.user.username).trim().slice(0, LIMITS.name_length)
-    const added = addDiscordParticipant(db, registration.event_id, {
+    const added = signUpWithDiscord(db, registration.event_id, {
       id: answer.user.id,
       name,
       avatar: answer.user.avatar,
@@ -67,6 +68,7 @@ export function registrationRoutes(
       event_name: registration.event_name,
       open: registration.open,
       full: registration.limit !== null && registration.participants >= registration.limit,
+      waitlist: registration.player_limit !== null && registration.approved >= registration.player_limit,
       discord: options.discord !== null,
       has_background: getEvent(db, registration.event_id)?.has_background ?? false,
       image_focus: [
@@ -87,7 +89,6 @@ export function registrationRoutes(
     return c.body(new Uint8Array(background.data), 200, {
       'Content-Type': background.type,
       'Cache-Control': 'no-cache',
-      'X-Content-Type-Options': 'nosniff',
     })
   })
 

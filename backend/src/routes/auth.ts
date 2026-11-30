@@ -1,11 +1,10 @@
 import type { Context } from 'hono'
 import { Hono } from 'hono'
 import { deleteCookie, setCookie } from 'hono/cookie'
-import { z } from 'zod'
 import { type Db, transaction } from '../db'
 import { AppError } from '../errors'
-import { type AppEnv, SESSION_COOKIE, parseBody, sessionToken } from '../http'
-import { LIMITS } from '../limits'
+import { type AppEnv, SESSION_COOKIE, sessionToken, validate } from '../http'
+import { joinSchema, loginSchema, passwordChangeSchema, recoverSchema, setupSchema } from '@pakadle/shared'
 import {
   DECOY_HASH,
   createSession,
@@ -20,26 +19,6 @@ import {
 import { insertGrant } from '../store/access'
 import { findPendingInviteByCode, markInviteUsed } from '../store/invites'
 import { findRootByRecoveryKey, findUserByName, getUser, insertUser, isHandleTaken } from '../store/users'
-
-const password = z
-  .string()
-  .min(LIMITS.password_min, `Use at least ${LIMITS.password_min} characters`)
-  .max(LIMITS.password_max)
-
-const loginSchema = z.object({
-  handle: z.string().trim().min(1),
-  password: z.string().min(1),
-  remember: z.boolean().default(false),
-})
-const setupSchema = z.object({ code: z.string().min(1), password })
-const joinSchema = z.object({
-  code: z.string().min(1),
-  handle: z.string().trim().min(1).max(LIMITS.name_length),
-  password,
-  remember: z.boolean().default(false),
-})
-const recoverSchema = z.object({ key: z.string().trim().min(1), remember: z.boolean().default(false) })
-const changeSchema = z.object({ current: z.string().optional(), password })
 
 const FAILURE_LIMIT = 5
 const FAILURE_WINDOW_MS = 15 * 60 * 1000
@@ -96,14 +75,14 @@ export function publicAuthRoutes(db: Db): Hono<AppEnv> {
   const router = new Hono<AppEnv>()
   const throttle = new Throttle()
 
-  router.post('/login', async (c) => {
-    const data = await parseBody(c, loginSchema)
+  router.post('/login', validate(loginSchema), (c) => {
+    const data = c.req.valid('json')
     const keys = [`handle:${data.handle.toLowerCase()}`, `address:${address(c)}`]
     throttle.check(keys)
     const user = findUserByName(db, data.handle)
     const stored = user ? passwordHashOf(db, user.id) : null
-    const valid = verifyPassword(data.password, stored ?? DECOY_HASH) && user !== null && stored !== null
-    if (!valid || !user) {
+    const matches = verifyPassword(data.password, stored ?? DECOY_HASH)
+    if (!user || stored === null || !matches) {
       throttle.fail(keys)
       throw new AppError(401, 'Wrong handle or password')
     }
@@ -121,8 +100,8 @@ export function publicAuthRoutes(db: Db): Hono<AppEnv> {
     return c.json({ handle: user.name })
   })
 
-  router.post('/setup', async (c) => {
-    const data = await parseBody(c, setupSchema)
+  router.post('/setup', validate(setupSchema), (c) => {
+    const data = c.req.valid('json')
     const userId = setupUserId(db, data.code)
     if (userId === null || !getUser(db, userId)) {
       throw new AppError(404, 'This link has expired or has already been used')
@@ -145,8 +124,8 @@ export function publicAuthRoutes(db: Db): Hono<AppEnv> {
 
   // Using an invite: the account comes into being with the handle and password the person chose,
   // and the access the invite carries.
-  router.post('/join', async (c) => {
-    const data = await parseBody(c, joinSchema)
+  router.post('/join', validate(joinSchema), (c) => {
+    const data = c.req.valid('json')
     const invite = findPendingInviteByCode(db, data.code)
     if (!invite) {
       throw new AppError(404, 'This invite has expired or has already been used')
@@ -173,8 +152,8 @@ export function publicAuthRoutes(db: Db): Hono<AppEnv> {
     return c.json({ user: { id: user.id, name: user.name } }, 201)
   })
 
-  router.post('/recover', async (c) => {
-    const data = await parseBody(c, recoverSchema)
+  router.post('/recover', validate(recoverSchema), (c) => {
+    const data = c.req.valid('json')
     const keys = [`recover:${address(c)}`]
     throttle.check(keys)
     const root = findRootByRecoveryKey(db, data.key)
@@ -204,8 +183,8 @@ export function publicAuthRoutes(db: Db): Hono<AppEnv> {
 export function passwordRoutes(db: Db): Hono<AppEnv> {
   const router = new Hono<AppEnv>()
 
-  router.put('/password', async (c) => {
-    const data = await parseBody(c, changeSchema)
+  router.put('/password', validate(passwordChangeSchema), (c) => {
+    const data = c.req.valid('json')
     const user = c.get('user')
     if (user.discord_id !== undefined) {
       throw new AppError(403, 'Players signed in with Discord have no password')

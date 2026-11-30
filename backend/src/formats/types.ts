@@ -1,15 +1,7 @@
+import type { FormatOption } from '@pakadle/shared'
 import type { Db } from '../db'
 
-export interface FormatOption {
-  key: string
-  label: string
-  help: string
-  min: number
-  max: number
-  default: number
-}
-
-export interface BuildContext {
+interface BuildContext {
   db: Db
   eventId: number
   participantIds: number[]

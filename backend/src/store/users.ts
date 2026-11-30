@@ -1,97 +1,123 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { type Db, NOW, type Row } from '../db'
-import type { User } from '../types'
+import { and, asc, count, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/sqlite-core'
+import type { Db } from '../db'
+import { events, invites, now, sessions, users } from '../schema'
+import type { TrashedUser, User } from '../types'
 import { ensureOwnerGrant } from './access'
 
-const COLUMNS = 'id, name, is_root, invited_by, created_at'
-
-function toUser(row: Row): User {
-  return {
-    ...(row as unknown as User),
-    is_root: row.is_root === 1,
-    invited_by: row.invited_by === null ? null : Number(row.invited_by),
-  }
+const userColumns = {
+  id: users.id,
+  name: users.name,
+  is_root: users.isRoot,
+  invited_by: users.invitedBy,
+  created_at: users.createdAt,
 }
+
+const sameName = (name: string) => sql`${users.name} = ${name.trim()} COLLATE NOCASE`
 
 function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex')
 }
 
-export function newToken(): string {
+function newToken(): string {
   return randomBytes(24).toString('hex')
 }
 
 // Accounts in the trash are invisible to these, so they cannot sign in or be added anywhere.
 export function listUsers(db: Db): User[] {
-  return db.prepare(`SELECT ${COLUMNS} FROM users WHERE deleted_at IS NULL ORDER BY id`).all().map(toUser)
+  return db.select(userColumns).from(users).where(isNull(users.deletedAt)).orderBy(asc(users.id)).all()
 }
 
 export function getUser(db: Db, id: number): User | null {
-  const row = db.prepare(`SELECT ${COLUMNS} FROM users WHERE id = ? AND deleted_at IS NULL`).get(id)
-  return row ? toUser(row) : null
+  return (
+    db
+      .select(userColumns)
+      .from(users)
+      .where(and(eq(users.id, id), isNull(users.deletedAt)))
+      .get() ?? null
+  )
 }
 
 // Names are the handle people are added by, unique regardless of letter case.
 export function findUserByName(db: Db, name: string): User | null {
-  const row = db
-    .prepare(`SELECT ${COLUMNS} FROM users WHERE name = ? COLLATE NOCASE AND deleted_at IS NULL`)
-    .get(name.trim())
-  return row ? toUser(row) : null
+  return (
+    db
+      .select(userColumns)
+      .from(users)
+      .where(and(sameName(name), isNull(users.deletedAt)))
+      .get() ?? null
+  )
 }
 
 // A handle in the trash stays taken, so restoring that account always works. exceptId lets
 // someone keep their own handle while changing its letter case.
 export function isHandleTaken(db: Db, name: string, exceptId: number | null = null): boolean {
   return Boolean(
-    db.prepare('SELECT 1 FROM users WHERE name = ? COLLATE NOCASE AND id IS NOT ?').get(name.trim(), exceptId),
+    db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(sameName(name), sql`${users.id} IS NOT ${exceptId}`))
+      .get(),
   )
 }
 
 export function renameUser(db: Db, id: number, name: string): void {
-  db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name.trim(), id)
-}
-
-export interface TrashedUser {
-  id: number
-  name: string
-  deleted_at: string
-  deleted_by_name: string | null
+  db.update(users).set({ name: name.trim() }).where(eq(users.id, id)).run()
 }
 
 export function listTrashedUsers(db: Db): TrashedUser[] {
+  const deleter = alias(users, 'deleter')
   return db
-    .prepare(
-      `SELECT u.id, u.name, u.deleted_at, deleter.name AS deleted_by_name
-      FROM users u
-      LEFT JOIN users deleter ON deleter.id = u.deleted_by
-      WHERE u.deleted_at IS NOT NULL
-      ORDER BY u.deleted_at DESC`,
-    )
-    .all() as unknown as TrashedUser[]
+    .select({
+      id: users.id,
+      name: users.name,
+      deleted_at: sql<string>`${users.deletedAt}`,
+      deleted_by_name: deleter.name,
+    })
+    .from(users)
+    .leftJoin(deleter, eq(deleter.id, users.deletedBy))
+    .where(isNotNull(users.deletedAt))
+    .orderBy(desc(users.deletedAt))
+    .all()
 }
 
 export function isTrashedUser(db: Db, id: number): boolean {
-  return Boolean(db.prepare('SELECT 1 FROM users WHERE id = ? AND deleted_at IS NOT NULL').get(id))
+  return Boolean(
+    db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.id, id), isNotNull(users.deletedAt)))
+      .get(),
+  )
 }
 
 // Signs them out and voids any unused password link or invite; their password and access wait for a restore.
 export function trashUser(db: Db, id: number, deletedBy: number): void {
-  db.prepare(
-    `UPDATE users SET deleted_at = ${NOW}, deleted_by = ?, setup_hash = NULL, setup_expires_at = NULL WHERE id = ?`,
-  ).run(deletedBy, id)
-  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id)
+  db.update(users)
+    .set({ deletedAt: now, deletedBy, setupHash: null, setupExpiresAt: null })
+    .where(eq(users.id, id))
+    .run()
+  db.delete(sessions).where(eq(sessions.userId, id)).run()
   // Their unused invites stop working too; a restore does not bring them back.
-  db.prepare('DELETE FROM invites WHERE created_by = ? AND used_at IS NULL').run(id)
+  db.delete(invites)
+    .where(and(eq(invites.createdBy, id), isNull(invites.usedAt)))
+    .run()
 }
 
 export function restoreUser(db: Db, id: number): void {
-  db.prepare('UPDATE users SET deleted_at = NULL, deleted_by = NULL WHERE id = ?').run(id)
+  db.update(users).set({ deletedAt: null, deletedBy: null }).where(eq(users.id, id)).run()
 }
 
 // Only the main account has a token: the ADMIN_TOKEN recovery key. Everyone else signs in with a password.
 export function findRootByRecoveryKey(db: Db, key: string): User | null {
-  const row = db.prepare(`SELECT ${COLUMNS} FROM users WHERE token_hash = ? AND is_root = 1`).get(hashToken(key))
-  return row ? toUser(row) : null
+  return (
+    db
+      .select(userColumns)
+      .from(users)
+      .where(and(eq(users.tokenHash, hashToken(key)), eq(users.isRoot, true)))
+      .get() ?? null
+  )
 }
 
 export function insertUser(
@@ -100,28 +126,37 @@ export function insertUser(
 ): User {
   // token_hash only means something for the main account; others get a value no key hashes to.
   const tokenHash = user.recoveryKey === undefined ? `none-${newToken()}` : hashToken(user.recoveryKey)
-  const result = db
-    .prepare('INSERT INTO users (name, token_hash, is_root, invited_by) VALUES (?, ?, ?, ?)')
-    .run(user.name, tokenHash, user.is_root ? 1 : 0, user.invited_by ?? null)
-  return getUser(db, Number(result.lastInsertRowid)) as User
+  const created = db
+    .insert(users)
+    .values({ name: user.name, tokenHash, isRoot: user.is_root ?? false, invitedBy: user.invited_by ?? null })
+    .returning({ id: users.id })
+    .get()
+  return getUser(db, created.id) as User
 }
 
 export function deleteUser(db: Db, id: number): void {
-  db.prepare('DELETE FROM users WHERE id = ?').run(id)
+  db.delete(users).where(eq(users.id, id)).run()
 }
 
 export function countEventsOwnedBy(db: Db, userId: number, includeTrashed = false): number {
-  const where = includeTrashed ? '' : ' AND deleted_at IS NULL'
-  return Number(db.prepare(`SELECT COUNT(*) AS total FROM events WHERE owner_id = ?${where}`).get(userId)?.total ?? 0)
+  return (
+    db
+      .select({ total: count() })
+      .from(events)
+      .where(and(eq(events.ownerId, userId), includeTrashed ? undefined : isNull(events.deletedAt)))
+      .get()?.total ?? 0
+  )
 }
 
 export function ensureRootUser(db: Db, token: string): User {
-  const existing = db.prepare('SELECT id FROM users WHERE is_root = 1').get()
+  const existing = db.select({ id: users.id }).from(users).where(eq(users.isRoot, true)).get()
   let root: User
   if (existing) {
-    const id = Number(existing.id)
-    db.prepare('UPDATE users SET token_hash = ? WHERE id = ?').run(hashToken(token), id)
-    root = getUser(db, id) as User
+    db.update(users)
+      .set({ tokenHash: hashToken(token) })
+      .where(eq(users.id, existing.id))
+      .run()
+    root = getUser(db, existing.id) as User
   } else {
     root = insertUser(db, { name: 'Main account', recoveryKey: token, is_root: true })
   }

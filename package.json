@@ -2,19 +2,34 @@
   "name": "pakadle-management",
   "private": true,
   "workspaces": [
+    "shared",
     "backend",
     "frontend"
   ],
   "scripts": {
     "dev": "concurrently -n api,web \"npm run dev -w backend\" \"npm run dev -w frontend\"",
-    "test": "npm test -w backend",
-    "typecheck": "npm run typecheck -w backend && npm run typecheck -w frontend",
+    "test": "npm test -w backend && npm test -w frontend",
+    "e2e": "playwright test",
+    "typecheck": "tsc --noEmit && npm run typecheck -w shared && npm run typecheck -w backend && npm run typecheck -w frontend",
+    "lint": "eslint .",
+    "knip": "knip",
     "build": "npm run build -w frontend && npm run build -w backend",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.65.1",
     "concurrently": "^9.1.0",
-    "prettier": "^3.10.1"
-  }
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.8",
+    "globals": "^17.14.0",
+    "knip": "^6.49.0",
+    "prettier": "^3.10.1",
+    "tsx": "^4.23.15",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.74.0"
+  },
+  "type": "module"
 }

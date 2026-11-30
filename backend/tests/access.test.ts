@@ -191,13 +191,13 @@ test('the schema is versioned and reopening a database does not rebuild it', () 
   const path = join(mkdtempSync(join(tmpdir(), 'pakadle-')), 'test.db')
   const first = openDatabase(path)
   assert.equal(schemaVersion(first), SCHEMA_VERSION)
-  first.prepare("INSERT INTO users (name, token_hash) VALUES ('kept', 'hash')").run()
-  first.close()
+  first.$client.prepare("INSERT INTO users (name, token_hash) VALUES ('kept', 'hash')").run()
+  first.$client.close()
 
   const second = openDatabase(path)
   assert.equal(schemaVersion(second), SCHEMA_VERSION)
-  assert.equal(second.prepare('SELECT COUNT(*) AS total FROM users').get()?.total, 1)
-  second.close()
+  assert.equal(second.$client.prepare('SELECT COUNT(*) AS total FROM users').get()?.total, 1)
+  second.$client.close()
 })
 
 test('a policy granted on one event opens only that event, and only for what the policy allows', async () => {

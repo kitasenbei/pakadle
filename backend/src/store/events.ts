@@ -1,71 +1,94 @@
-import { type Db, NOW, type Row, updateRow } from '../db'
-import type { Event, EventColor, EventSummary } from '../types'
+import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/sqlite-core'
+import type { Db } from '../db'
+import { events, matches, participants, stages, users, now } from '../schema'
+import type { Event, EventColor, EventSummary, TrashedEvent } from '../types'
 
-const COLUMNS = `e.id, e.owner_id, e.name, e.description, e.color, e.discord_avatars, e.image_focus_x, e.image_focus_y, e.created_at,
-  e.background IS NOT NULL AS has_background, e.background_updated_at`
-
-function toEvent<T extends Event>(row: Row): T {
-  return {
-    ...(row as unknown as T),
-    has_background: row.has_background === 1,
-    discord_avatars: row.discord_avatars === 1,
-  }
+const eventColumns = {
+  id: events.id,
+  owner_id: events.ownerId,
+  name: events.name,
+  description: events.description,
+  color: events.color,
+  discord_avatars: events.discordAvatars,
+  image_focus_x: events.imageFocusX,
+  image_focus_y: events.imageFocusY,
+  created_at: events.createdAt,
+  has_background: sql`${events.background} IS NOT NULL`.mapWith(Boolean),
+  background_updated_at: events.backgroundUpdatedAt,
 }
+
+const countOf = (query: ReturnType<typeof sql>) => query.mapWith(Number)
 
 export function listEventSummaries(db: Db, ownerId: number | null): EventSummary[] {
   return db
-    .prepare(
-      `SELECT ${COLUMNS}, u.name AS owner_name,
-        (SELECT COUNT(*) FROM participants p WHERE p.event_id = e.id) AS participant_count,
-        (SELECT COUNT(*) FROM matches m JOIN stages s ON s.id = m.stage_id WHERE s.event_id = e.id) AS total_matches,
-        (SELECT COUNT(*) FROM matches m JOIN stages s ON s.id = m.stage_id
-          WHERE s.event_id = e.id AND m.is_completed = 1) AS completed_matches
-      FROM events e
-      JOIN users u ON u.id = e.owner_id
-      WHERE e.deleted_at IS NULL AND (? IS NULL OR e.owner_id = ?)
-      ORDER BY e.id DESC`,
-    )
-    .all(ownerId, ownerId)
-    .map((row) => toEvent<EventSummary>(row))
+    .select({
+      ...eventColumns,
+      owner_name: users.name,
+      participant_count: countOf(
+        sql`(SELECT COUNT(*) FROM ${participants} WHERE ${participants.eventId} = ${events.id})`,
+      ),
+      total_matches: countOf(
+        sql`(SELECT COUNT(*) FROM ${matches} JOIN ${stages} ON ${stages.id} = ${matches.stageId} WHERE ${stages.eventId} = ${events.id})`,
+      ),
+      completed_matches: countOf(
+        sql`(SELECT COUNT(*) FROM ${matches} JOIN ${stages} ON ${stages.id} = ${matches.stageId}
+          WHERE ${stages.eventId} = ${events.id} AND ${matches.isCompleted} = 1)`,
+      ),
+    })
+    .from(events)
+    .innerJoin(users, eq(users.id, events.ownerId))
+    .where(and(isNull(events.deletedAt), ownerId === null ? undefined : eq(events.ownerId, ownerId)))
+    .orderBy(desc(events.id))
+    .all()
 }
 
 // Events in the trash are invisible here, so every route treats them as not found.
 export function getEvent(db: Db, id: number): Event | null {
-  const row = db.prepare(`SELECT ${COLUMNS} FROM events e WHERE e.id = ? AND e.deleted_at IS NULL`).get(id)
-  return row ? toEvent<Event>(row) : null
-}
-
-export interface TrashedEvent {
-  id: number
-  name: string
-  owner_name: string
-  deleted_at: string
-  deleted_by_name: string | null
+  return (
+    db
+      .select(eventColumns)
+      .from(events)
+      .where(and(eq(events.id, id), isNull(events.deletedAt)))
+      .get() ?? null
+  )
 }
 
 export function listTrashedEvents(db: Db): TrashedEvent[] {
+  const owner = alias(users, 'owner')
+  const deleter = alias(users, 'deleter')
   return db
-    .prepare(
-      `SELECT e.id, e.name, owner.name AS owner_name, e.deleted_at, deleter.name AS deleted_by_name
-      FROM events e
-      JOIN users owner ON owner.id = e.owner_id
-      LEFT JOIN users deleter ON deleter.id = e.deleted_by
-      WHERE e.deleted_at IS NOT NULL
-      ORDER BY e.deleted_at DESC`,
-    )
-    .all() as unknown as TrashedEvent[]
+    .select({
+      id: events.id,
+      name: events.name,
+      owner_name: owner.name,
+      deleted_at: sql<string>`${events.deletedAt}`,
+      deleted_by_name: deleter.name,
+    })
+    .from(events)
+    .innerJoin(owner, eq(owner.id, events.ownerId))
+    .leftJoin(deleter, eq(deleter.id, events.deletedBy))
+    .where(isNotNull(events.deletedAt))
+    .orderBy(desc(events.deletedAt))
+    .all()
 }
 
 export function isTrashedEvent(db: Db, id: number): boolean {
-  return Boolean(db.prepare('SELECT 1 FROM events WHERE id = ? AND deleted_at IS NOT NULL').get(id))
+  return Boolean(
+    db
+      .select({ id: events.id })
+      .from(events)
+      .where(and(eq(events.id, id), isNotNull(events.deletedAt)))
+      .get(),
+  )
 }
 
 export function trashEvent(db: Db, id: number, deletedBy: number): void {
-  db.prepare(`UPDATE events SET deleted_at = ${NOW}, deleted_by = ? WHERE id = ?`).run(deletedBy, id)
+  db.update(events).set({ deletedAt: now, deletedBy }).where(eq(events.id, id)).run()
 }
 
 export function restoreEvent(db: Db, id: number): void {
-  db.prepare('UPDATE events SET deleted_at = NULL, deleted_by = NULL WHERE id = ?').run(id)
+  db.update(events).set({ deletedAt: null, deletedBy: null }).where(eq(events.id, id)).run()
 }
 
 export function insertEvent(
@@ -78,16 +101,18 @@ export function insertEvent(
     discord_avatars?: boolean
   },
 ): Event {
-  const result = db
-    .prepare('INSERT INTO events (owner_id, name, description, color, discord_avatars) VALUES (?, ?, ?, ?, ?)')
-    .run(
-      event.owner_id,
-      event.name,
-      event.description ?? null,
-      event.color ?? null,
-      event.discord_avatars === false ? 0 : 1,
-    )
-  return getEvent(db, Number(result.lastInsertRowid)) as Event
+  const created = db
+    .insert(events)
+    .values({
+      ownerId: event.owner_id,
+      name: event.name,
+      description: event.description ?? null,
+      color: event.color ?? null,
+      discordAvatars: event.discord_avatars !== false,
+    })
+    .returning({ id: events.id })
+    .get()
+  return getEvent(db, created.id) as Event
 }
 
 export function updateEvent(
@@ -102,11 +127,22 @@ export function updateEvent(
     image_focus_y?: number
   },
 ): void {
-  updateRow(db, 'events', id, { ...fields })
+  const changes = {
+    name: fields.name,
+    description: fields.description,
+    color: fields.color,
+    discordAvatars: fields.discord_avatars,
+    imageFocusX: fields.image_focus_x,
+    imageFocusY: fields.image_focus_y,
+  }
+  if (Object.values(changes).every((value) => value === undefined)) {
+    return
+  }
+  db.update(events).set(changes).where(eq(events.id, id)).run()
 }
 
 export function deleteEvent(db: Db, id: number): void {
-  db.prepare('DELETE FROM events WHERE id = ?').run(id)
+  db.delete(events).where(eq(events.id, id)).run()
 }
 
 export interface EventBackground {
@@ -115,30 +151,53 @@ export interface EventBackground {
 }
 
 export function getEventBackground(db: Db, id: number): EventBackground | null {
-  const row = db.prepare('SELECT background, background_type FROM events WHERE id = ?').get(id)
-  if (!row || !(row.background instanceof Uint8Array) || typeof row.background_type !== 'string') {
-    return null
-  }
-  return { data: row.background, type: row.background_type }
+  const row = db
+    .select({ data: events.background, type: events.backgroundType })
+    .from(events)
+    .where(eq(events.id, id))
+    .get()
+  return row?.data && row.type !== null ? { data: row.data, type: row.type } : null
 }
 
 // A new or removed image also drops its thumbnail, so the list never shows the old picture.
 export function setEventBackground(db: Db, id: number, background: EventBackground | null): void {
-  db.prepare(
-    `UPDATE events SET background = ?, background_type = ?, background_updated_at = ${NOW},
-      thumbnail = NULL, thumbnail_type = NULL WHERE id = ?`,
-  ).run(background?.data ?? null, background?.type ?? null, id)
+  db.update(events)
+    .set({
+      background: background ? Buffer.from(background.data) : null,
+      backgroundType: background?.type ?? null,
+      backgroundUpdatedAt: now,
+      thumbnail: null,
+      thumbnailType: null,
+    })
+    .where(eq(events.id, id))
+    .run()
 }
 
 // The small copy for the event list, or the full image while there is none yet.
 export function getEventThumbnail(db: Db, id: number): EventBackground | null {
-  const row = db.prepare('SELECT thumbnail, thumbnail_type FROM events WHERE id = ?').get(id)
-  if (row && row.thumbnail instanceof Uint8Array && typeof row.thumbnail_type === 'string') {
-    return { data: row.thumbnail, type: row.thumbnail_type }
+  const row = db
+    .select({ data: events.thumbnail, type: events.thumbnailType })
+    .from(events)
+    .where(eq(events.id, id))
+    .get()
+  if (row?.data && row.type !== null) {
+    return { data: row.data, type: row.type }
   }
   return getEventBackground(db, id)
 }
 
 export function setEventThumbnail(db: Db, id: number, thumbnail: EventBackground): void {
-  db.prepare('UPDATE events SET thumbnail = ?, thumbnail_type = ? WHERE id = ?').run(thumbnail.data, thumbnail.type, id)
+  db.update(events)
+    .set({ thumbnail: Buffer.from(thumbnail.data), thumbnailType: thumbnail.type })
+    .where(eq(events.id, id))
+    .run()
+}
+
+export function playerStatus(db: Db, eventId: number, discordId: string): 'accepted' | 'pending' {
+  const row = db
+    .select({ isRegistered: participants.isRegistered })
+    .from(participants)
+    .where(and(eq(participants.eventId, eventId), eq(participants.discordId, discordId)))
+    .get()
+  return row?.isRegistered ? 'accepted' : 'pending'
 }

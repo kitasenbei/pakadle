@@ -22,7 +22,7 @@ interface Account {
 }
 
 function accessByUser(db: Db, scope: 'any' | 'all'): Map<number, Set<Permission>> {
-  const rows = db
+  const rows = db.$client
     .prepare(
       `SELECT g.user_id, pp.permission FROM grants g
       JOIN policy_permissions pp ON pp.policy_id = g.policy_id
@@ -58,18 +58,18 @@ for (let seed = 1; seed <= 40; seed++) {
     const trail: string[] = []
 
     const policyIds = () =>
-      harness.db
+      harness.db.$client
         .prepare('SELECT id FROM policies')
         .all()
         .map((row) => Number(row.id))
     const userIds = () =>
-      harness.db
+      harness.db.$client
         .prepare('SELECT id FROM users')
         .all()
         .map((row) => Number(row.id))
     const policyPermissions = (id: number) =>
       new Set(
-        harness.db
+        harness.db.$client
           .prepare('SELECT permission FROM policy_permissions WHERE policy_id = ?')
           .all(id)
           .map((row) => row.permission as Permission),
@@ -97,7 +97,7 @@ for (let seed = 1; seed <= 40; seed++) {
         'list',
       ])
       let touchesPerson = false
-      let status = 0
+      let status: number
 
       if (kind === 'person') {
         const response = await createAccount(
@@ -114,7 +114,7 @@ for (let seed = 1; seed <= 40; seed++) {
         status = (await call(harness.app, 'POST', `/users/${targetId}/grants`, grant, actor.token)).status
       } else if (kind === 'revoke') {
         touchesPerson = true
-        const row = harness.db.prepare('SELECT id FROM grants WHERE user_id = ? LIMIT 1').get(targetId)
+        const row = harness.db.$client.prepare('SELECT id FROM grants WHERE user_id = ? LIMIT 1').get(targetId)
         status = (
           await call(harness.app, 'DELETE', `/users/${targetId}/grants/${Number(row?.id ?? 0)}`, undefined, actor.token)
         ).status

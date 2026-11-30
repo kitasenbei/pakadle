@@ -1,11 +1,20 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
-import { z } from 'zod'
 import type { Db } from '../db'
 import { AppError } from '../errors'
-import { type AppContext, type AppEnv, parseBody, parseId, requireEvent, requireGlobal, requireRoot } from '../http'
-import { LIMITS } from '../limits'
+import { type AppContext, type AppEnv, parseId, requireEvent, requireGlobal, requireRoot, validate } from '../http'
+import {
+  eventCreateSchema,
+  eventUpdateSchema,
+  generateSchema,
+  LIMITS,
+  participantCreateSchema,
+  refereeAddSchema,
+  registrationUpdateSchema,
+  stageCreateSchema,
+} from '@pakadle/shared'
 import { generateStages } from '../services/generation'
+import { lateJoinerStatus, placeLateJoiners } from '../services/lateJoiners'
 import {
   deleteGrant,
   eventPermissions,
@@ -24,51 +33,25 @@ import {
   isTrashedEvent,
   listEventSummaries,
   listTrashedEvents,
+  playerStatus,
   restoreEvent,
   setEventBackground,
   setEventThumbnail,
   trashEvent,
   updateEvent,
 } from '../store/events'
-import { insertParticipant, listParticipants } from '../store/participants'
-import { type Registration, getRegistration, updateRegistration } from '../store/registration'
+import { listParticipants } from '../store/participants'
+import { type Registration, getRegistration } from '../store/registration'
+import { listEventBans } from '../store/bans'
+import { addParticipant, changeRegistration } from '../services/roster'
 import { deleteAllStages, insertStage, listStageSummaries } from '../store/stages'
 import { findUserByName, getUser } from '../store/users'
-import { EVENT_COLORS, type Event, NON_DELEGABLE_PERMISSIONS, PLACEMENTS, type User } from '../types'
-import { participantCreateSchema } from './participants'
-import { stageSchema } from './stages'
-
-const eventCreateSchema = z.object({
-  name: z.string().trim().min(1).max(LIMITS.name_length),
-  description: z.string().trim().max(LIMITS.description_length).nullable().optional(),
-  color: z.enum(EVENT_COLORS).nullable().optional(),
-  discord_avatars: z.boolean().optional(),
-  image_focus_x: z.number().min(0).max(100).optional(),
-  image_focus_y: z.number().min(0).max(100).optional(),
-})
-
-const eventUpdateSchema = eventCreateSchema.partial()
-
-const refereeSchema = z.object({
-  name: z.string().trim().min(1).max(LIMITS.name_length),
-})
-
-const registrationSchema = z.object({
-  open: z.boolean().optional(),
-  limit: z.number().int().min(1).max(LIMITS.participants_per_generation).nullable().optional(),
-  new_link: z.boolean().optional(),
-})
+import { type Event, NON_DELEGABLE_PERMISSIONS, type User } from '../types'
 
 function registrationJson(registration: Registration) {
   const { event_id: _eventId, event_name: _eventName, ...rest } = registration
   return rest
 }
-
-const generateSchema = z.object({
-  format: z.string(),
-  placement: z.enum(PLACEMENTS).default('entry_order'),
-  options: z.record(z.unknown()).default({}),
-})
 
 function imageType(data: Uint8Array): string | null {
   const startsWith = (bytes: number[], offset = 0) => bytes.every((byte, index) => data[offset + index] === byte)
@@ -86,21 +69,19 @@ export function eventRoutes(db: Db): Hono<AppEnv> {
   router.get('/', (c) => {
     const user = c.get('user')
     // A player signed in with Discord also learns whether the organizer accepted them.
-    const playerStatus = (eventId: number) => {
-      if (user.discord_id === undefined) return {}
-      const row = db
-        .prepare('SELECT is_registered FROM participants WHERE event_id = ? AND discord_id = ?')
-        .get(eventId, user.discord_id)
-      return { my_status: row?.is_registered === 1 ? 'accepted' : 'pending' }
-    }
+    const discordId = user.discord_id
     const events = listEventSummaries(db, null)
-      .map((event) => ({ ...event, permissions: eventPermissions(db, user, event), ...playerStatus(event.id) }))
+      .map((event) => ({
+        ...event,
+        permissions: eventPermissions(db, user, event),
+        ...(discordId !== undefined && { my_status: playerStatus(db, event.id, discordId) }),
+      }))
       .filter((event) => event.permissions.includes('events.view'))
     return c.json({ events, total: events.length })
   })
 
-  router.post('/', requireGlobal(db, 'events.create'), async (c) => {
-    const data = await parseBody(c, eventCreateSchema)
+  router.post('/', requireGlobal(db, 'events.create'), validate(eventCreateSchema), (c) => {
+    const data = c.req.valid('json')
     return c.json(insertEvent(db, { owner_id: c.get('user').id, ...data }), 201)
   })
 
@@ -109,9 +90,9 @@ export function eventRoutes(db: Db): Hono<AppEnv> {
     return c.json({ ...event, permissions: eventPermissions(db, c.get('user'), event) })
   })
 
-  router.put('/:id', async (c) => {
+  router.put('/:id', validate(eventUpdateSchema), (c) => {
     const event = requireEvent(db, c, 'events.edit')
-    const data = await parseBody(c, eventUpdateSchema)
+    const data = c.req.valid('json')
     updateEvent(db, event.id, data)
     return c.json(getEvent(db, event.id))
   })
@@ -147,10 +128,15 @@ export function eventRoutes(db: Db): Hono<AppEnv> {
     return c.json(registrationJson(getRegistration(db, event.id)))
   })
 
-  router.put('/:id/registration', async (c) => {
+  router.put('/:id/registration', validate(registrationUpdateSchema), (c) => {
     const event = requireEvent(db, c, 'participants.manage')
-    const data = await parseBody(c, registrationSchema)
-    updateRegistration(db, event.id, { open: data.open, limit: data.limit, newLink: data.new_link })
+    const data = c.req.valid('json')
+    changeRegistration(db, event.id, {
+      open: data.open,
+      limit: data.limit,
+      playerLimit: data.player_limit,
+      newLink: data.new_link,
+    })
     return c.json(registrationJson(getRegistration(db, event.id)))
   })
 
@@ -162,7 +148,6 @@ export function eventRoutes(db: Db): Hono<AppEnv> {
     return c.body(new Uint8Array(background.data), 200, {
       'Content-Type': background.type,
       'Cache-Control': 'private, no-cache',
-      'X-Content-Type-Options': 'nosniff',
     })
   })
 
@@ -194,7 +179,6 @@ export function eventRoutes(db: Db): Hono<AppEnv> {
     return c.body(new Uint8Array(thumbnail.data), 200, {
       'Content-Type': thumbnail.type,
       'Cache-Control': 'private, no-cache',
-      'X-Content-Type-Options': 'nosniff',
     })
   })
 
@@ -254,9 +238,9 @@ export function eventRoutes(db: Db): Hono<AppEnv> {
 
   // Referees are existing accounts added by handle. Only people who may create accounts make
   // handles (on the People page), so organizers cannot mint accounts or learn anyone's password.
-  router.post('/:id/referees', async (c) => {
+  router.post('/:id/referees', validate(refereeAddSchema), (c) => {
     const event = requireEvent(db, c, 'referees.manage')
-    const data = await parseBody(c, refereeSchema)
+    const data = c.req.valid('json')
     const actor = c.get('user')
     const policy = systemPolicy(db, 'referee')
     const held = eventPermissions(db, actor, event).filter(
@@ -300,17 +284,19 @@ export function eventRoutes(db: Db): Hono<AppEnv> {
     return c.json({ participants, total: participants.length })
   })
 
-  router.post('/:id/participants', async (c) => {
+  router.post('/:id/participants', validate(participantCreateSchema), (c) => {
     const event = requireEvent(db, c, 'participants.manage')
-    const data = await parseBody(c, participantCreateSchema)
-    return c.json(insertParticipant(db, event.id, data), 201)
+    const data = c.req.valid('json')
+    return c.json(addParticipant(db, event.id, data), 201)
   })
+
+  router.get('/:id/bans', (c) => c.json({ bans: listEventBans(db, requireEvent(db, c, 'participants.manage').id) }))
 
   router.get('/:id/stages', (c) => c.json({ stages: listStageSummaries(db, requireEvent(db, c, 'events.view').id) }))
 
-  router.post('/:id/stages', async (c) => {
+  router.post('/:id/stages', validate(stageCreateSchema), (c) => {
     const event = requireEvent(db, c, 'stages.manage')
-    const data = await parseBody(c, stageSchema)
+    const data = c.req.valid('json')
     return c.json(insertStage(db, { event_id: event.id, name: data.name }), 201)
   })
 
@@ -319,11 +305,18 @@ export function eventRoutes(db: Db): Hono<AppEnv> {
     return c.json({ message: `Deleted ${deleted.stages} stages and ${deleted.matches} matches`, ...deleted })
   })
 
-  router.post('/:id/stages/generate', async (c) => {
+  router.post('/:id/stages/generate', validate(generateSchema), (c) => {
     const event = requireEvent(db, c, 'stages.manage')
-    const data = await parseBody(c, generateSchema)
+    const data = c.req.valid('json')
     const result = generateStages(db, event.id, data.format, data.placement, data.options)
     return c.json({ message: 'Stages generated successfully', ...result })
+  })
+
+  router.get('/:id/stages/late', (c) => c.json(lateJoinerStatus(db, requireEvent(db, c, 'stages.manage').id)))
+
+  router.post('/:id/stages/late', (c) => {
+    const { placed } = placeLateJoiners(db, requireEvent(db, c, 'stages.manage').id)
+    return c.json({ message: `Added ${placed} to the bracket`, placed })
   })
 
   return router

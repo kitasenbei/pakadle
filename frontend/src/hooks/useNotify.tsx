@@ -1,6 +1,6 @@
 import { Toast, ToastTitle, useToastController } from '@fluentui/react-components'
-import { useCallback } from 'react'
-import { errorMessage } from '../api'
+import { useCallback, useMemo } from 'react'
+import { errorMessage } from '../api/client'
 
 export const TOASTER_ID = 'app-toaster'
 
@@ -23,5 +23,5 @@ export function useNotify(): Notify {
     [dispatchToast],
   )
 
-  return { error }
+  return useMemo(() => ({ error }), [error])
 }

@@ -1,4 +1,7 @@
 import { Hono } from 'hono'
+import { except } from 'hono/combine'
+import { csrf } from 'hono/csrf'
+import { HTTPException } from 'hono/http-exception'
 import type { Db } from './db'
 import { AppError } from './errors'
 import { type AppEnv, authenticate } from './http'
@@ -21,7 +24,15 @@ import { PERMISSIONS } from './types'
 const NO_DISCORD: RegistrationOptions = { discord: null, publicUrl: '', fetch: globalThis.fetch }
 
 export function createApp(db: Db, registration: RegistrationOptions = NO_DISCORD): Hono<AppEnv> {
-  const app = new Hono<AppEnv>().basePath('/api')
+  const app = new Hono<AppEnv>()
+  // Only cookies ride along on a forged cross-site request; a Bearer token never does.
+  app.use(
+    '*',
+    except(
+      (c) => c.req.header('authorization') !== undefined,
+      csrf(registration.publicUrl ? { origin: registration.publicUrl } : {}),
+    ),
+  )
 
   // Registered before the session check, so signing in does not need a session.
   app.route('/auth', publicAuthRoutes(db))
@@ -54,13 +65,18 @@ export function createApp(db: Db, registration: RegistrationOptions = NO_DISCORD
   app.route('/stages', stageRoutes(db))
   app.route('/matches', matchRoutes(db))
 
-  app.onError((error, c) => {
+  const site = new Hono<AppEnv>()
+  site.route('/api', app)
+  site.onError((error, c) => {
     if (error instanceof AppError) {
       return c.json({ detail: error.message }, error.status)
+    }
+    if (error instanceof HTTPException) {
+      return c.json({ detail: error.message || 'This request was refused' }, error.status)
     }
     console.error(error)
     return c.json({ detail: 'Internal server error' }, 500)
   })
 
-  return app
+  return site
 }

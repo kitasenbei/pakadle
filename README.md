@@ -1,7 +1,16 @@
 # Pakadle Management
 
 Run competitions across multiple events: participants, stages, matches with any number of sides, and access
-decided by policies. The backend is Hono on SQLite, the frontend is React with Fluent UI, both in TypeScript.
+decided by policies. Three npm workspaces, all TypeScript:
+
+- `shared`: what the server and the app agree on: fixed lists, limits, the zod schemas every request body is
+  validated with, and the shape of every response.
+- `backend`: Hono on Node's built-in SQLite, queried through Drizzle. Request bodies go through
+  `@hono/zod-validator` with the shared schemas. The schema itself is owned by the migrations in `src/db.ts`;
+  `src/schema.ts` describes the same tables to Drizzle.
+- `frontend`: React with Fluent UI. Server data goes through TanStack Query (`src/api/queries.ts`), pages through
+  TanStack Router on hash URLs (`src/router.tsx`), forms through react-hook-form with the shared schemas. Code is
+  grouped by feature under `src/features`.
 
 ## Run locally
 
@@ -15,12 +24,17 @@ npm run dev                            # API on :8000, app on http://localhost:5
 
 `ADMIN_TOKEN` is the access token of the built-in owner account. Everyone else gets a token from inside the app.
 
-| Command             | What it does                             |
-| ------------------- | ---------------------------------------- |
-| `npm test`          | Backend tests                            |
-| `npm run typecheck` | Type-check backend and frontend          |
-| `npm run format`    | Format everything                        |
-| `npm run build`     | Build the frontend and the server bundle |
+| Command             | What it does                                                        |
+| ------------------- | ------------------------------------------------------------------- |
+| `npm test`          | Backend tests, then frontend tests (Vitest, Testing Library, msw)   |
+| `npm run e2e`       | Builds the app and runs the Playwright tests against a fresh server |
+| `npm run typecheck` | Type-check every workspace                                          |
+| `npm run lint`      | ESLint, with type-aware rules and React's hook rules                |
+| `npm run knip`      | Unused files, exports and dependencies                              |
+| `npm run format`    | Format everything                                                   |
+| `npm run build`     | Build the frontend and the server bundle                            |
+
+The first `npm run e2e` needs a browser: `npx playwright install chromium`.
 
 ## Deploy
 

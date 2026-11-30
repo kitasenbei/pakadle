@@ -11,7 +11,7 @@ export interface DiscordOptions {
   fetch: typeof fetch
 }
 
-export interface DiscordUser {
+interface DiscordUser {
   id: string
   username: string
   global_name: string | null

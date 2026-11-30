@@ -1,24 +1,11 @@
 import { Hono } from 'hono'
-import { z } from 'zod'
 import { type Db, transaction } from '../db'
 import { AppError } from '../errors'
-import { type AppEnv, parseBody, requireStage } from '../http'
-import { LIMITS } from '../limits'
+import { type AppEnv, requireStage, validate } from '../http'
+import { matchCreateSchema } from '@pakadle/shared'
 import { applyMatchPatch } from '../services/matchUpdates'
 import { insertMatch, listMatches } from '../store/matches'
 import { refreshStageCompletion } from '../store/stages'
-
-export const stageSchema = z.object({
-  name: z.string().trim().min(1).max(LIMITS.round_name_length),
-})
-
-const matchCreateSchema = z.object({
-  round_name: z.string().trim().max(LIMITS.round_name_length).nullable().optional(),
-  slot_count: z.number().int().min(1).max(LIMITS.slots_per_match).default(2),
-  participant_ids: z.array(z.number().int().positive().nullable()).max(LIMITS.slots_per_match).default([]),
-  scheduled_time: z.string().datetime({ offset: true }).nullable().optional(),
-  referee_name: z.string().trim().max(LIMITS.name_length).nullable().optional(),
-})
 
 export function stageRoutes(db: Db): Hono<AppEnv> {
   const router = new Hono<AppEnv>()
@@ -29,13 +16,13 @@ export function stageRoutes(db: Db): Hono<AppEnv> {
     return c.json({ matches, total: matches.length, stage })
   })
 
-  router.post('/:id/matches', async (c) => {
+  router.post('/:id/matches', validate(matchCreateSchema), (c) => {
     const stage = requireStage(db, c, 'stages.manage')
     // A generated bracket wires each match to the next; a loose match there would lead nowhere.
     if (stage.format !== null) {
       throw new AppError(409, 'Matches are added by hand only in stages you build yourself')
     }
-    const data = await parseBody(c, matchCreateSchema)
+    const data = c.req.valid('json')
     if (data.participant_ids.every((id) => id === null)) {
       throw new AppError(400, 'A match needs at least one participant')
     }

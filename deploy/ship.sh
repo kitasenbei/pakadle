@@ -35,10 +35,10 @@ trap 'rm -rf "$CTX"; [ -n "${TUNNEL:-}" ] && ssh -S "$TUNNEL" -O exit "$SSH_USER
 mkdir -p "$CTX/src"
 git archive --format=tar HEAD | tar -x -C "$CTX/src"
 
-say "checks   typecheck, format, tests on $SHA"
-( cd "$CTX/src" && npm ci --silent && npm run typecheck && npm run format:check && npm test ) >"$CTX/checks.log" 2>&1 \
+say "checks   typecheck, lint, format, tests on $SHA"
+( cd "$CTX/src" && npm ci --silent && npm run typecheck && npm run lint && npm run format:check && npm test ) >"$CTX/checks.log" 2>&1 \
     || { tail -40 "$CTX/checks.log"; die "checks failed, nothing shipped"; }
-rm -rf "$CTX/src/node_modules" "$CTX/src/backend/node_modules" "$CTX/src/frontend/node_modules"
+rm -rf "$CTX/src/node_modules" "$CTX/src/shared/node_modules" "$CTX/src/backend/node_modules" "$CTX/src/frontend/node_modules"
 
 say "build    $IMAGE_NAME:$SHA"
 "$ENGINE" build -f "$CTX/src/Dockerfile" -t "$IMAGE_NAME:$SHA" "$CTX/src"

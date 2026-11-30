@@ -1,0 +1,125 @@
+import {
+  Button,
+  MessageBar,
+  MessageBarBody,
+  NavDrawer,
+  NavDrawerBody,
+  NavDrawerHeader,
+  NavItem,
+  Spinner,
+  Text,
+  Tooltip,
+  makeStyles,
+  mergeClasses,
+  tokens,
+} from '@fluentui/react-components'
+import { CloudRegular, DismissRegular } from '@fluentui/react-icons'
+import { useQuery } from '@tanstack/react-query'
+import { errorMessage } from '../../api/client'
+import { queries } from '../../api/queries'
+import { thumbnailUrl } from './images'
+import { vocabulary } from '../../vocabulary'
+
+const useStyles = makeStyles({
+  // Fluent stacks the drawer header; the title and close button share one row here.
+  header: {
+    display: 'flex',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: tokens.spacingHorizontalS,
+  },
+  item: {
+    alignItems: 'center',
+    gap: tokens.spacingHorizontalM,
+  },
+  thumb: {
+    flexShrink: 0,
+    width: '40px',
+    height: '40px',
+    borderRadius: tokens.borderRadiusMedium,
+    objectFit: 'cover',
+    display: 'block',
+  },
+  thumbEmpty: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: tokens.colorNeutralBackground3,
+    color: tokens.colorNeutralForeground3,
+    fontSize: '20px',
+  },
+  name: {
+    minWidth: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  status: {
+    padding: tokens.spacingHorizontalM,
+  },
+})
+
+export interface EventsDrawerProps {
+  open: boolean
+  currentId: number
+  onOpenEvent: (eventId: number) => void
+  onClose: () => void
+}
+
+/** Every event you can see, with its picture, to jump between them without going back to the list. */
+export function EventsDrawer({ open, currentId, onOpenEvent, onClose }: EventsDrawerProps) {
+  const styles = useStyles()
+  const events = useQuery({ ...queries.events(), enabled: open })
+  const list = events.data?.events ?? []
+
+  return (
+    <NavDrawer
+      type="overlay"
+      open={open}
+      selectedValue={String(currentId)}
+      onOpenChange={(_, data) => !data.open && onClose()}
+      onNavItemSelect={(_, data) => {
+        const id = Number(data.value)
+        onClose()
+        if (id !== currentId) {
+          onOpenEvent(id)
+        }
+      }}
+    >
+      <NavDrawerHeader className={styles.header}>
+        <Text weight="semibold" size={400}>
+          {vocabulary.event.Many}
+        </Text>
+        <Tooltip content="Close" relationship="label">
+          <Button appearance="subtle" icon={<DismissRegular />} onClick={onClose} />
+        </Tooltip>
+      </NavDrawerHeader>
+      <NavDrawerBody>
+        {events.isPending && open && <Spinner className={styles.status} size="small" />}
+        {events.isError && (
+          <MessageBar intent="error">
+            <MessageBarBody>{errorMessage(events.error)}</MessageBarBody>
+          </MessageBar>
+        )}
+        {list.map((event) => (
+          <NavItem key={event.id} value={String(event.id)} className={styles.item}>
+            {event.has_background ? (
+              <img
+                className={styles.thumb}
+                src={thumbnailUrl(event)}
+                style={{ objectPosition: `${event.image_focus_x}% ${event.image_focus_y}%` }}
+                alt=""
+              />
+            ) : (
+              <span className={mergeClasses(styles.thumb, styles.thumbEmpty)} aria-hidden>
+                <CloudRegular />
+              </span>
+            )}
+            <span className={styles.name}>{event.name}</span>
+          </NavItem>
+        ))}
+      </NavDrawerBody>
+    </NavDrawer>
+  )
+}

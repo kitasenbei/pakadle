@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import type { Db } from '../db'
 import { FORMATS } from '../formats/registry'
 import type { AppEnv } from '../http'
-import { LIMITS } from '../limits'
+import { LIMITS } from '@pakadle/shared'
 import { grantablePermissions } from '../store/access'
 import {
   EVENT_COLORS,

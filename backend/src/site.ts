@@ -1,5 +1,8 @@
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
+import { logger } from 'hono/logger'
+import { requestId } from 'hono/request-id'
+import { secureHeaders } from 'hono/secure-headers'
 import { createApp } from './app'
 import type { DiscordConfig } from './config'
 import type { Db } from './db'
@@ -13,6 +16,7 @@ export interface SiteOptions {
 
 export function createSite(db: Db, options: SiteOptions): Hono {
   const site = new Hono()
+  site.use('*', requestId(), logger(), secureHeaders())
 
   site.get('/healthz', (c) => c.json({ ok: true, build: options.build }))
   site.route(
