@@ -31,15 +31,6 @@ const useStyles = makeStyles({
     boxShadow: tokens.shadow4,
     overflow: 'hidden',
   },
-  bye: {
-    border: `${tokens.strokeWidthThin} dashed ${tokens.colorNeutralStroke1}`,
-    boxShadow: 'none',
-    backgroundImage: `repeating-linear-gradient(135deg, ${tokens.colorNeutralBackground2} 0 6px, ${tokens.colorNeutralBackground3} 6px 12px)`,
-    color: tokens.colorNeutralForeground3,
-  },
-  byeHeader: {
-    backgroundColor: 'transparent',
-  },
   live: {
     border: `${tokens.strokeWidthThick} solid ${tokens.colorPaletteRedBorderActive}`,
   },
@@ -104,11 +95,13 @@ const STATUS_COLORS: Record<MatchStatus, 'informative' | 'danger' | 'success' | 
   forfeit: 'severe',
 }
 
-function emptyLabel(match: Match, slot: MatchSlot): string {
-  if (!match.is_bye) return vocabulary.emptySide
+// In a bye only one player ever takes part. Until they arrive the first empty side waits for
+// them; every other empty side is the opponent nobody will be.
+function hasNoOpponent(match: Match, slot: MatchSlot): boolean {
+  if (!match.is_bye || slot.participant_id !== null) return false
   const seated = match.slots.some((candidate) => candidate.participant_id !== null)
   const firstEmpty = match.slots.find((candidate) => candidate.participant_id === null)
-  return !seated && firstEmpty?.slot === slot.slot ? vocabulary.emptySide : vocabulary.bye
+  return seated || firstEmpty?.slot !== slot.slot
 }
 
 export interface MatchCardProps {
@@ -139,11 +132,10 @@ export function MatchCard({ match, showRound, onEdit, onPatch, onShare }: MatchC
         styles.card,
         match.is_completed && styles.completed,
         match.match_status === 'in_progress' && styles.live,
-        match.is_bye && styles.bye,
       )}
       style={{ height: cardHeight(match) }}
     >
-      <div className={mergeClasses(styles.header, match.is_bye && styles.byeHeader)}>
+      <div className={styles.header}>
         <Caption1Strong className={styles.roundName}>
           {showRound ? (match.round_name ?? `${vocabulary.match.One} ${match.id}`) : scheduled}
         </Caption1Strong>
@@ -207,7 +199,7 @@ export function MatchCard({ match, showRound, onEdit, onPatch, onShare }: MatchC
           match={match}
           slot={slot}
           divider={index < match.slots.length - 1}
-          emptyLabel={emptyLabel(match, slot)}
+          noOpponent={hasNoOpponent(match, slot)}
           onPatch={onPatch}
         />
       ))}

@@ -23,6 +23,9 @@ import type { Match, MatchPatchInput, MatchSlot } from '@pakadle/shared'
 import { ordinal, vocabulary } from '../../vocabulary'
 
 const useStyles = makeStyles({
+  rowNoOpponent: {
+    backgroundColor: tokens.colorNeutralStroke1Pressed,
+  },
   row: {
     height: `${settings.layout.rowHeight}px`,
     flexShrink: 0,
@@ -47,7 +50,7 @@ const useStyles = makeStyles({
     textAlign: 'left',
   },
   rowDivider: {
-    borderBottom: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke3}`,
+    borderBottom: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStrokeAlpha}`,
   },
   rowClickable: {
     cursor: 'pointer',
@@ -60,7 +63,7 @@ const useStyles = makeStyles({
     },
   },
   rowWinner: {
-    backgroundColor: tokens.colorBrandBackground2,
+    backgroundColor: tokens.colorBrandBackground2Pressed,
   },
   name: {
     flexGrow: 1,
@@ -75,6 +78,9 @@ const useStyles = makeStyles({
   nameUnknown: {
     color: tokens.colorNeutralForeground4,
     fontStyle: 'italic',
+  },
+  nameNoOpponent: {
+    color: tokens.colorNeutralForeground2,
   },
   scoreSlot: {
     flexShrink: 0,
@@ -104,6 +110,15 @@ const useStyles = makeStyles({
       outline: `${tokens.strokeWidthThick} solid ${tokens.colorStrokeFocus2}`,
       outlineOffset: '-2px',
     },
+  },
+  // Editable scores keep a visible field, so an empty one still reads as somewhere to type.
+  scoreEditable: {
+    backgroundColor: tokens.colorNeutralBackground3,
+    border: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke2}`,
+  },
+  scoreEditableOnAccent: {
+    backgroundColor: tokens.colorBrandBackground2,
+    border: `${tokens.strokeWidthThin} solid ${tokens.colorBrandStroke2}`,
   },
   scoreStatic: {
     display: 'inline-flex',
@@ -137,10 +152,11 @@ function formatScore(score: number): string {
 interface ScoreCellProps {
   score: number | null
   label: string
+  onAccent: boolean
   onCommit: (score: number | null) => void
 }
 
-function ScoreCell({ score, label, onCommit }: ScoreCellProps) {
+function ScoreCell({ score, label, onAccent, onCommit }: ScoreCellProps) {
   const styles = useStyles()
   const canScore = useEventCan()('matches.score')
   const [draft, setDraft] = useState<string | null>(null)
@@ -158,7 +174,12 @@ function ScoreCell({ score, label, onCommit }: ScoreCellProps) {
     return (
       <button
         type="button"
-        className={mergeClasses(styles.scoreButton, score === null && styles.scoreEmpty)}
+        className={mergeClasses(
+          styles.scoreButton,
+          styles.scoreEditable,
+          onAccent && styles.scoreEditableOnAccent,
+          score === null && styles.scoreEmpty,
+        )}
         aria-label={label}
         onClick={() => {
           cancelled.current = false
@@ -213,12 +234,12 @@ export interface SideRowProps {
   match: Match
   slot: MatchSlot
   divider: boolean
-  // What an empty side says: TBD while a player may still arrive, Bye when nobody will.
-  emptyLabel: string
+  // An empty side nobody will take, in a match its one player goes through without playing.
+  noOpponent: boolean
   onPatch: (match: Match, patch: MatchPatchInput) => void
 }
 
-export function SideRow({ match, slot, divider, emptyLabel, onPatch }: SideRowProps) {
+export function SideRow({ match, slot, divider, noOpponent, onPatch }: SideRowProps) {
   const styles = useStyles()
   const name = slot.participant_name
   const isWinner = slot.placing === 1
@@ -257,12 +278,20 @@ export function SideRow({ match, slot, divider, emptyLabel, onPatch }: SideRowPr
         <Avatar
           size={24}
           name={name}
+          color={isWinner ? 'brand' : 'neutral'}
           image={slot.avatar_url ? { src: slot.avatar_url, alt: '' } : undefined}
           aria-hidden
         />
       )}
-      <span className={mergeClasses(styles.name, isWinner && styles.nameWinner, name === null && styles.nameUnknown)}>
-        {name ?? emptyLabel}
+      <span
+        className={mergeClasses(
+          styles.name,
+          isWinner && styles.nameWinner,
+          name === null && styles.nameUnknown,
+          noOpponent && styles.nameNoOpponent,
+        )}
+      >
+        {name ?? (noOpponent ? vocabulary.noOpponent : vocabulary.emptySide)}
       </span>
       {slot.forfeited && (
         <Badge appearance="tint" size="small" color="severe">
@@ -275,7 +304,14 @@ export function SideRow({ match, slot, divider, emptyLabel, onPatch }: SideRowPr
   const className = mergeClasses(styles.identity, hasActions && styles.rowClickable)
 
   return (
-    <div className={mergeClasses(styles.row, divider && styles.rowDivider, isWinner && styles.rowWinner)}>
+    <div
+      className={mergeClasses(
+        styles.row,
+        divider && styles.rowDivider,
+        isWinner && styles.rowWinner,
+        noOpponent && styles.rowNoOpponent,
+      )}
+    >
       {hasActions ? (
         <Menu
           positioning="after"
@@ -330,6 +366,7 @@ export function SideRow({ match, slot, divider, emptyLabel, onPatch }: SideRowPr
           <ScoreCell
             score={slot.score}
             label={`Score for ${name ?? vocabulary.participant.one}`}
+            onAccent={isWinner}
             onCommit={(score) => onPatch(match, { slots: [{ slot: slot.slot, score }] })}
           />
         </span>
@@ -337,6 +374,3 @@ export function SideRow({ match, slot, divider, emptyLabel, onPatch }: SideRowPr
     </div>
   )
 }
-
-// In a bye only one player ever takes part. Until they arrive the first empty side waits for
-// them (TBD); every other empty side is the bye.
