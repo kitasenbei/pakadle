@@ -11,18 +11,33 @@ import {
   MenuList,
   MenuPopover,
   MenuTrigger,
+  Tooltip,
   makeStyles,
   mergeClasses,
   tokens,
 } from '@fluentui/react-components'
 import { FlagRegular, TrophyRegular } from '@fluentui/react-icons'
-import { type ReactNode, useRef, useState } from 'react'
+import { type KeyboardEvent, type ReactNode, useRef, useState } from 'react'
+import { useSwapSide } from '../stages/useSwapSide'
 import { useEventCan } from '../auth/session'
 import { settings } from '../../settings'
 import type { Match, MatchPatchInput, MatchSlot } from '@pakadle/shared'
 import { ordinal, vocabulary } from '../../vocabulary'
 
 const useStyles = makeStyles({
+  rowDraggable: {
+    cursor: 'grab',
+  },
+  // While dragging: sides that can't take the player fade, the one under it is outlined.
+  rowUnavailable: {
+    opacity: 0.45,
+  },
+  rowLifted: {
+    opacity: 0.4,
+  },
+  rowTarget: {
+    boxShadow: `inset 0 0 0 ${tokens.strokeWidthThick} ${tokens.colorBrandStroke1}`,
+  },
   rowNoOpponent: {
     backgroundColor: tokens.colorNeutralStroke1Pressed,
   },
@@ -247,6 +262,7 @@ export function SideRow({ match, slot, divider, noOpponent, onPatch }: SideRowPr
   const seated = match.slots.filter((candidate) => candidate.participant_id !== null)
   const canScore = useEventCan()('matches.score')
   const hasActions = canScore && !match.is_completed && slot.participant_id !== null
+  const { setNodeRef: dragRef, handleProps, ...swap } = useSwapSide(match, slot)
 
   const markWinner = () =>
     onPatch(match, {
@@ -302,75 +318,93 @@ export function SideRow({ match, slot, divider, noOpponent, onPatch }: SideRowPr
   )
 
   const className = mergeClasses(styles.identity, hasActions && styles.rowClickable)
+  const { onKeyDown: startByKey, ...dragHandle } = handleProps as {
+    onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void
+  }
 
   return (
-    <div
-      className={mergeClasses(
-        styles.row,
-        divider && styles.rowDivider,
-        isWinner && styles.rowWinner,
-        noOpponent && styles.rowNoOpponent,
-      )}
+    <Tooltip
+      content={swap.blocked ?? ''}
+      relationship="description"
+      visible={swap.isOver && swap.blocked !== null}
+      positioning="above"
     >
-      {hasActions ? (
-        <Menu
-          positioning="after"
-          checkedValues={{ placing: [slot.placing === null ? NO_PLACING : String(slot.placing)] }}
-          onCheckedValueChange={(_, data) => {
-            const chosen = data.checkedItems[0]
-            if (chosen !== undefined) {
-              onPatch(match, { slots: [{ slot: slot.slot, placing: chosen === NO_PLACING ? null : Number(chosen) }] })
-            }
-          }}
-        >
-          <MenuTrigger disableButtonEnhancement>
-            <button type="button" className={className}>
-              {content}
-            </button>
-          </MenuTrigger>
-          <MenuPopover>
-            <MenuList>
-              <MenuGroup>
-                <MenuGroupHeader>{name}</MenuGroupHeader>
-                <MenuItem icon={<TrophyRegular />} onClick={markWinner}>
-                  Mark as winner
-                </MenuItem>
-                <MenuItem icon={<FlagRegular />} disabled={seated.length !== 2} onClick={forfeit}>
-                  Forfeit
-                </MenuItem>
-              </MenuGroup>
-              {manySided && (
-                <>
-                  <MenuDivider />
-                  <MenuGroup>
-                    <MenuGroupHeader>Placing</MenuGroupHeader>
-                    <MenuItemRadio name="placing" value={NO_PLACING}>
-                      Not placed
-                    </MenuItemRadio>
-                    {seated.map((_, index) => (
-                      <MenuItemRadio key={index} name="placing" value={String(index + 1)}>
-                        {ordinal(index + 1)}
+      <div
+        ref={dragRef}
+        {...dragHandle}
+        // Enter and Space on the name still open its menu; the row itself picks the player up.
+        onKeyDown={(event) => event.target === event.currentTarget && startByKey?.(event)}
+        className={mergeClasses(
+          styles.row,
+          divider && styles.rowDivider,
+          isWinner && styles.rowWinner,
+          noOpponent && styles.rowNoOpponent,
+          swap.canDrag && styles.rowDraggable,
+          swap.active && !swap.isSource && swap.blocked !== null && styles.rowUnavailable,
+          swap.isSource && styles.rowLifted,
+          swap.isOver && swap.blocked === null && styles.rowTarget,
+        )}
+      >
+        {hasActions ? (
+          <Menu
+            positioning="after"
+            checkedValues={{ placing: [slot.placing === null ? NO_PLACING : String(slot.placing)] }}
+            onCheckedValueChange={(_, data) => {
+              const chosen = data.checkedItems[0]
+              if (chosen !== undefined) {
+                onPatch(match, { slots: [{ slot: slot.slot, placing: chosen === NO_PLACING ? null : Number(chosen) }] })
+              }
+            }}
+          >
+            <MenuTrigger disableButtonEnhancement>
+              <button type="button" className={className}>
+                {content}
+              </button>
+            </MenuTrigger>
+            <MenuPopover>
+              <MenuList>
+                <MenuGroup>
+                  <MenuGroupHeader>{name}</MenuGroupHeader>
+                  <MenuItem icon={<TrophyRegular />} onClick={markWinner}>
+                    Mark as winner
+                  </MenuItem>
+                  <MenuItem icon={<FlagRegular />} disabled={seated.length !== 2} onClick={forfeit}>
+                    Forfeit
+                  </MenuItem>
+                </MenuGroup>
+                {manySided && (
+                  <>
+                    <MenuDivider />
+                    <MenuGroup>
+                      <MenuGroupHeader>Placing</MenuGroupHeader>
+                      <MenuItemRadio name="placing" value={NO_PLACING}>
+                        Not placed
                       </MenuItemRadio>
-                    ))}
-                  </MenuGroup>
-                </>
-              )}
-            </MenuList>
-          </MenuPopover>
-        </Menu>
-      ) : (
-        <div className={className}>{content}</div>
-      )}
-      {slot.participant_id !== null && (
-        <span className={styles.scoreSlot}>
-          <ScoreCell
-            score={slot.score}
-            label={`Score for ${name ?? vocabulary.participant.one}`}
-            onAccent={isWinner}
-            onCommit={(score) => onPatch(match, { slots: [{ slot: slot.slot, score }] })}
-          />
-        </span>
-      )}
-    </div>
+                      {seated.map((_, index) => (
+                        <MenuItemRadio key={index} name="placing" value={String(index + 1)}>
+                          {ordinal(index + 1)}
+                        </MenuItemRadio>
+                      ))}
+                    </MenuGroup>
+                  </>
+                )}
+              </MenuList>
+            </MenuPopover>
+          </Menu>
+        ) : (
+          <div className={className}>{content}</div>
+        )}
+        {slot.participant_id !== null && (
+          <span className={styles.scoreSlot}>
+            <ScoreCell
+              score={slot.score}
+              label={`Score for ${name ?? vocabulary.participant.one}`}
+              onAccent={isWinner}
+              onCommit={(score) => onPatch(match, { slots: [{ slot: slot.slot, score }] })}
+            />
+          </span>
+        )}
+      </div>
+    </Tooltip>
   )
 }

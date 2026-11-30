@@ -202,6 +202,12 @@ export interface Stage {
   created_at: string
 }
 
+export interface SwapResult {
+  // Participants who now go through a bye without playing, and those who no longer do.
+  forwarded: number[]
+  unforwarded: number[]
+}
+
 // Registered participants who are in no match yet, and the free spots they could take.
 export interface LateJoinerStatus {
   waiting: number

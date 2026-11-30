@@ -1,9 +1,10 @@
 import { Hono } from 'hono'
 import type { Db } from '../db'
 import { AppError } from '../errors'
-import { type AppEnv, requireMatch, validate } from '../http'
-import { matchPatchSchema } from '@pakadle/shared'
+import { type AppEnv, requireMatch, requireMatchWithId, validate } from '../http'
+import { matchPatchSchema, swapSchema } from '@pakadle/shared'
 import { applyMatchPatch } from '../services/matchUpdates'
+import { swapSides } from '../services/swap'
 import { matchAvailability } from '../store/availability'
 import { eventPermissions } from '../store/access'
 
@@ -15,6 +16,13 @@ export function matchRoutes(db: Db): Hono<AppEnv> {
     const { match } = requireMatch(db, c, 'participants.manage')
     const seated = match.slots.flatMap((slot) => (slot.participant_id === null ? [] : [slot.participant_id]))
     return c.json(matchAvailability(db, seated))
+  })
+
+  router.post('/swap', validate(swapSchema), (c) => {
+    const { from, to } = c.req.valid('json')
+    requireMatchWithId(db, c, from.match_id, 'stages.manage')
+    requireMatchWithId(db, c, to.match_id, 'stages.manage')
+    return c.json(swapSides(db, from, to))
   })
 
   router.put('/:id', validate(matchPatchSchema), (c) => {

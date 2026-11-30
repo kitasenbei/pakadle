@@ -226,3 +226,13 @@ export function finishedFeeders(db: Db, targetMatchId: number): Array<{ match: M
     .all()
     .map((row) => ({ match: getMatch(db, row.id) as Match, placing: row.placing }))
 }
+
+// The results that send someone into a match, earliest match first.
+export function feederRules(db: Db, targetMatchId: number): Array<{ source_match_id: number; placing: number }> {
+  return db
+    .select({ source_match_id: advancements.sourceMatchId, placing: advancements.placing })
+    .from(advancements)
+    .where(eq(advancements.targetMatchId, targetMatchId))
+    .orderBy(asc(advancements.sourceMatchId), asc(advancements.placing))
+    .all()
+}

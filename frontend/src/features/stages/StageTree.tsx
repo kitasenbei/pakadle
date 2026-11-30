@@ -13,7 +13,9 @@ import { useMemo } from 'react'
 import { useMediaQuery } from '../../hooks/useMediaQuery'
 import { CARD_WIDTH, groupByRound, layoutStage } from './layout'
 import { settings } from '../../settings'
-import type { Match } from '@pakadle/shared'
+import type { Match, SwapResult } from '@pakadle/shared'
+import { SwapProvider } from './SwapProvider'
+import type { SideRef } from './swapRules'
 import { count, vocabulary } from '../../vocabulary'
 import { MatchCard, type MatchCardProps } from '../matches/MatchCard'
 
@@ -45,7 +47,7 @@ const useStyles = makeStyles({
   },
   connector: {
     fill: 'none',
-    stroke: tokens.colorNeutralStroke1,
+    stroke: tokens.colorNeutralStrokeAccessible,
     strokeWidth: '2px',
   },
   connectorDecided: {
@@ -93,9 +95,11 @@ const useStyles = makeStyles({
 
 export interface StageTreeProps extends Omit<MatchCardProps, 'match' | 'showRound'> {
   matches: Match[]
+  // Given when the viewer may rearrange this stage's first round by dragging players.
+  onSwap?: (from: SideRef, to: SideRef) => Promise<SwapResult>
 }
 
-function WideTree({ matches, ...cardProps }: StageTreeProps) {
+function WideTree({ matches, onSwap: _onSwap, ...cardProps }: StageTreeProps) {
   const styles = useStyles()
   const layout = useMemo(() => layoutStage(matches), [matches])
 
@@ -137,7 +141,7 @@ function WideTree({ matches, ...cardProps }: StageTreeProps) {
   )
 }
 
-function NarrowTree({ matches, ...cardProps }: StageTreeProps) {
+function NarrowTree({ matches, onSwap: _onSwap, ...cardProps }: StageTreeProps) {
   const styles = useStyles()
   const rounds = useMemo(() => groupByRound(matches), [matches])
 
@@ -170,5 +174,12 @@ function NarrowTree({ matches, ...cardProps }: StageTreeProps) {
 
 export function StageTree(props: StageTreeProps) {
   const isNarrow = useMediaQuery(`(max-width: ${settings.narrowBreakpoint}px)`)
-  return isNarrow ? <NarrowTree {...props} /> : <WideTree {...props} />
+  const tree = isNarrow ? <NarrowTree {...props} /> : <WideTree {...props} />
+  return props.onSwap ? (
+    <SwapProvider matches={props.matches} onSwap={props.onSwap}>
+      {tree}
+    </SwapProvider>
+  ) : (
+    tree
+  )
 }

@@ -23,6 +23,14 @@ function random(seed: number): () => number {
 function broken(matches: Match[]): string | null {
   const open = new Map<number, number>()
   const byId = new Map(matches.map((match) => [match.id, match]))
+  for (const match of matches.filter((candidate) => !candidate.is_completed)) {
+    const coming = matches.filter(
+      (source) => !source.is_completed && source.advancements.some((rule) => rule.target_match_id === match.id),
+    ).length
+    if (seated(match).length + coming > match.slots.length) {
+      return `match ${match.id} is promised ${seated(match).length + coming} players for ${match.slots.length} sides`
+    }
+  }
   for (const match of matches) {
     if (match.is_bye && seated(match).length > 1) {
       return `bye ${match.id} has ${seated(match).length} participants`
@@ -156,7 +164,7 @@ for (let seed = 1; seed <= 60; seed++) {
       const people = roster(db)
       const before = everything(db)
       const bracketBefore = snapshot(db)
-      const kind = pick(['result', 'result', 'reopen', 'seat', 'seat', 'late', ...ROSTER])
+      const kind = pick(['result', 'result', 'reopen', 'seat', 'seat', 'swap', 'swap', 'late', ...ROSTER])
       let status: number
       let detail: string
 
@@ -180,6 +188,43 @@ for (let seed = 1; seed <= 60; seed++) {
         status = (await call(app, 'PUT', `/matches/${match.id}`, { slots: [{ slot, participant_id: participant }] }))
           .status
         detail = `match ${match.id} side ${slot} <- ${participant ?? 'nobody'}`
+      } else if (kind === 'swap') {
+        const fed = new Set(matches.flatMap((match) => match.advancements.map((rule) => rule.target_match_id)))
+        const firstRound = matches.filter((match) => !fed.has(match.id))
+        const sides = (from: Match[]) => from.flatMap((match) => match.slots.map((slot) => ({ match, slot })))
+        const pool = next() < 0.8 ? sides(firstRound) : sides(matches)
+        const occupied = pool.filter(({ slot }) => slot.participant_id !== null)
+        if (occupied.length === 0) continue
+        const from = pick(occupied)
+        const to = pick(pool)
+        const side = (entry: typeof from) => ({ match_id: entry.match.id, slot: entry.slot.slot })
+        const where = () =>
+          JSON.stringify(allMatches(db).map((match) => [match.id, match.slots.map((slot) => slot.participant_id)]))
+        const placedBefore = where()
+        status = (await call(app, 'POST', '/matches/swap', { from: side(from), to: side(to) })).status
+        detail = `${from.match.id}/${from.slot.slot} <-> ${to.match.id}/${to.slot.slot}`
+        if (status === 200) {
+          const seatOf = (matchId: number, slot: number) =>
+            allMatches(db).find((match) => match.id === matchId)?.slots[slot]?.participant_id ?? null
+          assert.equal(
+            seatOf(to.match.id, to.slot.slot),
+            from.slot.participant_id,
+            `the player didn't arrive\n${context()}`,
+          )
+          if (from.match.id !== to.match.id || from.slot.slot !== to.slot.slot) {
+            assert.equal(
+              seatOf(from.match.id, from.slot.slot),
+              to.slot.participant_id,
+              `the other player didn't move back\n${context()}`,
+            )
+          }
+          assert.equal(broken(allMatches(db)), null, `after the swap\n${context()}`)
+          const undo = await call(app, 'POST', '/matches/swap', { from: side(to), to: side(from) })
+          assert.equal(undo.status, 200, `undo was refused: ${JSON.stringify(undo.body)}\n${context()}`)
+          assert.equal(where(), placedBefore, `undo didn't put everyone back\n${context()}`)
+          status = (await call(app, 'POST', '/matches/swap', { from: side(from), to: side(to) })).status
+          assert.equal(status, 200, `redoing the swap was refused\n${context()}`)
+        }
       } else if (kind === 'late') {
         const played = () => allMatches(db).filter((match) => match.is_completed && !match.is_bye)
         const playedBefore = JSON.stringify(played())

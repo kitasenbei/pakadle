@@ -126,6 +126,12 @@ export const slotPatchSchema = z.object({
 })
 export type SlotPatch = z.output<typeof slotPatchSchema>
 
+const sideSchema = z.object({ match_id: z.number().int().positive(), slot: z.number().int().min(0) })
+
+// Trades the players on two sides of first-round matches, or moves one onto an empty side.
+export const swapSchema = z.object({ from: sideSchema, to: sideSchema })
+export type SwapInput = z.input<typeof swapSchema>
+
 export const matchPatchSchema = z.object({
   round_name: z.string().trim().max(LIMITS.round_name_length).nullable().optional(),
   match_status: z.enum(MATCH_STATUSES).optional(),

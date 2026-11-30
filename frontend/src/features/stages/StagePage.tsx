@@ -27,6 +27,7 @@ import type {
   MatchPatchInput,
   Participant,
   StageSummary,
+  SwapInput,
 } from '@pakadle/shared'
 import type { MatchDraft } from '../matches/MatchEditDialog'
 import { count, vocabulary } from '../../vocabulary'
@@ -140,6 +141,7 @@ export function StagePage({
     ({ id, data }: { id: number; data: MatchPatchInput }) => api.updateMatch(id, data),
     affected,
   )
+  const swapSides = useAction((data: SwapInput) => api.swapSides(data), affected)
   const addMatch = useAction(
     ({ stageId: target, data }: { stageId: number; data: MatchCreateInput }) => api.createMatch(target, data),
     affected,
@@ -259,7 +261,15 @@ export function StagePage({
       {matches.isLoading ? (
         <Spinner size="large" label={`Loading ${vocabulary.match.many}...`} />
       ) : matches.data && hasMatches ? (
-        <StageTree matches={matches.data.matches} onEdit={setEditing} onPatch={patchMatch} onShare={setSharing} />
+        <StageTree
+          matches={matches.data.matches}
+          onEdit={setEditing}
+          onPatch={patchMatch}
+          onShare={setSharing}
+          onSwap={
+            managesStages && stage?.format != null ? (from, to) => swapSides.mutateAsync({ from, to }) : undefined
+          }
+        />
       ) : (
         <Card className={styles.empty}>
           <Title3>No {vocabulary.match.many} yet</Title3>

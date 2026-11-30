@@ -131,7 +131,17 @@ export function requireParticipant(db: Db, c: AppContext, permission: Permission
 }
 
 export function requireMatch(db: Db, c: AppContext, permission: Permission): { match: Match; event: Event } {
-  const match = getMatch(db, parseId(c, 'Match not found'))
+  return requireMatchWithId(db, c, parseId(c, 'Match not found'), permission)
+}
+
+// The same check for a match named in the request body rather than the path.
+export function requireMatchWithId(
+  db: Db,
+  c: AppContext,
+  id: number,
+  permission: Permission,
+): { match: Match; event: Event } {
+  const match = getMatch(db, id)
   const event = authorizeEvent(db, c, match ? eventIdOfStage(db, match.stage_id) : null, permission, 'Match not found')
   return { match: match as Match, event }
 }

@@ -30,6 +30,8 @@ import type {
   RegistrationPage,
   RegistrationUpdateInput,
   StageSummary,
+  SwapInput,
+  SwapResult,
   TrashedEvent,
   TrashedUser,
 } from '@pakadle/shared'
@@ -186,5 +188,6 @@ export const api = {
   getStageMatches: (stageId: number) => get<{ matches: Match[] }>(`/stages/${stageId}/matches`),
   createMatch: (stageId: number, data: MatchCreateInput) => post<Match>(`/stages/${stageId}/matches`, data),
   updateMatch: (id: number, data: MatchPatchInput) => put<{ match: Match }>(`/matches/${id}`, data),
+  swapSides: (data: SwapInput) => post<SwapResult>('/matches/swap', data),
   getMatchAvailability: (id: number) => get<MatchAvailability>(`/matches/${id}/availability`),
 }

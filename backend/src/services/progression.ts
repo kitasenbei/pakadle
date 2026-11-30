@@ -2,6 +2,7 @@ import { type Db, transaction } from '../db'
 import { AppError, ProgressionError } from '../errors'
 import {
   deleteMatch,
+  feederRules,
   findRematch,
   getMatch,
   insertMatch,
@@ -109,7 +110,16 @@ function reopenBye(db: Db, match: Match): void {
   refreshStageCompletion(db, match.stage_id)
 }
 
-function seat(db: Db, matchId: number, participantId: number): boolean {
+// Each feeding result has its own side: the earlier match fills the upper one. The order that
+// results come in then never changes where someone sits.
+function sideFor(db: Db, target: Match, source: number, placing: number) {
+  const feeders = feederRules(db, target.id)
+  const index = feeders.findIndex((rule) => rule.source_match_id === source && rule.placing === placing)
+  const own = feeders.length === target.slots.length ? target.slots[index] : undefined
+  return own && own.participant_id === null ? own : target.slots.find((slot) => slot.participant_id === null)
+}
+
+function seat(db: Db, matchId: number, participantId: number, source: number, placing: number): boolean {
   const target = getMatch(db, matchId)
   if (!target) {
     return false
@@ -119,7 +129,7 @@ function seat(db: Db, matchId: number, participantId: number): boolean {
       `${getParticipant(db, participantId)?.name ?? 'This participant'} is already in ${label(target)}`,
     )
   }
-  const free = target.slots.find((slot) => slot.participant_id === null)
+  const free = sideFor(db, target, source, placing)
   if (!free) {
     throw new ProgressionError(`${label(target)} has no free place left`)
   }
@@ -189,7 +199,7 @@ export function progressMatch(db: Db, match: Match): ProgressionResult {
 
     for (const rule of match.advancements) {
       const participantId = participantAt(match, rule.placing)
-      if (participantId !== null && seat(db, rule.target_match_id, participantId)) {
+      if (participantId !== null && seat(db, rule.target_match_id, participantId, match.id, rule.placing)) {
         result.advanced.push({
           participant_id: participantId,
           placing: rule.placing,

@@ -3,6 +3,7 @@ import { AppError, ProgressionError } from '../errors'
 import { LIMITS, type MatchPatch } from '@pakadle/shared'
 import {
   eventIdOfStage,
+  feederRules,
   finishedFeeders,
   getMatch,
   listMatches,
@@ -11,7 +12,7 @@ import {
   updateSlot,
 } from '../store/matches'
 import { getParticipant } from '../store/participants'
-import { listStageSummaries, refreshStageCompletion } from '../store/stages'
+import { getStage, listStageSummaries, refreshStageCompletion } from '../store/stages'
 import { FINISHED_STATUSES, type Match, type MatchSlot, type ProgressionResult } from '../types'
 import { progressMatch, retractProgression, settleByes } from './progression'
 
@@ -82,7 +83,13 @@ function checkMoves(db: Db, before: Match, slots: SlotState[]): boolean {
   const was = seatedIn(before.slots)
   const now = seatedIn(slots)
   const leaving = [...was].filter((id) => !now.has(id))
-  for (const id of [...now].filter((id) => !was.has(id))) {
+  const arriving = [...now].filter((id) => !was.has(id))
+  // In a generated bracket the later rounds fill from results, and each free side there is kept
+  // for the result that will take it.
+  if (arriving.length > 0 && getStage(db, before.stage_id)?.format != null && feederRules(db, before.id).length > 0) {
+    throw new AppError(409, `Players reach ${roundOf(before)} through results. Rearrange the first round instead.`)
+  }
+  for (const id of arriving) {
     if (getParticipant(db, id)?.is_registered === false) {
       throw new AppError(
         409,
