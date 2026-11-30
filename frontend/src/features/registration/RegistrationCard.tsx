@@ -50,6 +50,10 @@ const useStyles = makeStyles({
   limit: {
     width: '120px',
   },
+  // Stacked in an empty event's card, it lines up with the registration link.
+  limitStacked: {
+    width: '100%',
+  },
   limitInput: {
     width: '100%',
     minWidth: 0,
@@ -65,6 +69,7 @@ function LimitField({
   help,
   saved,
   min,
+  stacked,
   disabled,
   onSave,
 }: {
@@ -72,6 +77,7 @@ function LimitField({
   help: string
   saved: number | null
   min: number
+  stacked: boolean
   disabled: boolean
   onSave: (value: number | null) => void
 }) {
@@ -93,7 +99,10 @@ function LimitField({
     if (number !== saved) onSave(number)
   }
   return (
-    <Field label={<InfoLabel info={help}>{label}</InfoLabel>} className={styles.limit}>
+    <Field
+      label={<InfoLabel info={help}>{label}</InfoLabel>}
+      className={mergeClasses(styles.limit, stacked && styles.limitStacked)}
+    >
       <Input
         className={styles.limitInput}
         type="number"
@@ -177,6 +186,7 @@ export function RegistrationCard({ eventId, embedded = false }: { eventId: numbe
         help="How many players can be approved, which is how many the bracket takes. Sign-ups past it wait until you raise it or a spot frees up."
         saved={current.player_limit}
         min={2}
+        stacked={embedded}
         disabled={busy}
         onSave={(value) => change({ player_limit: value })}
       />
@@ -186,6 +196,7 @@ export function RegistrationCard({ eventId, embedded = false }: { eventId: numbe
           help="The link stops taking sign-ups once this many people have signed up, approved or waiting, including anyone you added yourself."
           saved={current.limit}
           min={1}
+          stacked={embedded}
           disabled={busy}
           onSave={(value) => change({ limit: value })}
         />
