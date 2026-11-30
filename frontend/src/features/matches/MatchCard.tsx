@@ -11,7 +11,13 @@ import {
   mergeClasses,
   tokens,
 } from '@fluentui/react-components'
-import { CheckmarkCircleRegular, CircleRegular, EditRegular, ShareRegular } from '@fluentui/react-icons'
+import {
+  CheckmarkCircleRegular,
+  ChevronDoubleRightRegular,
+  CircleRegular,
+  EditRegular,
+  ShareRegular,
+} from '@fluentui/react-icons'
 import { cardHeight } from '../stages/layout'
 import { useEventCan } from '../auth/session'
 import { settings } from '../../settings'
@@ -121,7 +127,12 @@ export function MatchCard({ match, showRound, onEdit, onPatch, onShare }: MatchC
     ? new Date(match.scheduled_time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
     : ''
   const badge = (
-    <Badge appearance="tint" size="small" color={match.is_bye ? 'subtle' : STATUS_COLORS[match.match_status]}>
+    <Badge
+      appearance="tint"
+      size="small"
+      color={match.is_bye ? 'subtle' : STATUS_COLORS[match.match_status]}
+      icon={match.is_bye ? <ChevronDoubleRightRegular /> : undefined}
+    >
       {statusLabel}
     </Badge>
   )
