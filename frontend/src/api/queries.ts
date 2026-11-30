@@ -52,11 +52,10 @@ export function createQueryClient(): QueryClient {
       },
     },
     mutationCache: new MutationCache({
-      onSettled: (_data, _error, _variables, _context, mutation) => {
-        for (const key of mutation.meta?.invalidates ?? []) {
-          void client.invalidateQueries({ queryKey: key })
-        }
-      },
+      // Returned, so a mutation only settles once the data it changed has been fetched again,
+      // and nothing shows the old state in between.
+      onSettled: (_data, _error, _variables, _context, mutation) =>
+        Promise.all((mutation.meta?.invalidates ?? []).map((key) => client.invalidateQueries({ queryKey: key }))),
     }),
   })
   return client

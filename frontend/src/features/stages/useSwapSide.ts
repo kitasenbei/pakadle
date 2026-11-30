@@ -7,6 +7,8 @@ export interface SwapState {
   matches: Map<number, Match>
   firstRound: Set<number>
   dragging: SideRef | null
+  // Sides of a swap that was sent but whose new positions haven't arrived yet.
+  pending: Set<string>
 }
 
 export const SwapContext = createContext<SwapState | null>(null)
@@ -20,6 +22,7 @@ export interface SwapSide {
   isOver: boolean
   blocked: string | null
   isSource: boolean
+  pending: boolean
 }
 
 const INERT: SwapSide = {
@@ -30,13 +33,15 @@ const INERT: SwapSide = {
   isOver: false,
   blocked: null,
   isSource: false,
+  pending: false,
 }
 
 export function useSwapSide(match: Match, slot: MatchSlot): SwapSide {
   const state = useContext(SwapContext)
   const id = sideId(match, slot)
   const blocked = state ? sideBlock(match, state.firstRound) : 'off'
-  const canDrag = state !== null && blocked === null && slot.participant_id !== null
+  const pending = state?.pending.has(id) ?? false
+  const canDrag = state !== null && blocked === null && slot.participant_id !== null && !pending
   const draggable = useDraggable({ id, disabled: !canDrag })
   const droppable = useDroppable({ id, disabled: state === null })
   if (!state) return INERT
@@ -52,5 +57,6 @@ export function useSwapSide(match: Match, slot: MatchSlot): SwapSide {
     isOver: droppable.isOver && !isSource,
     blocked,
     isSource,
+    pending,
   }
 }

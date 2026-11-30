@@ -65,6 +65,7 @@ export function SwapProvider({ matches, onSwap, children }: SwapProviderProps) {
   const styles = useStyles()
   const notify = useNotify()
   const [dragging, setDragging] = useState<SideRef | null>(null)
+  const [pending, setPending] = useState<Set<string>>(() => new Set())
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     // A press and hold picks a player up on a phone, so a plain swipe still scrolls the bracket.
@@ -76,8 +77,9 @@ export function SwapProvider({ matches, onSwap, children }: SwapProviderProps) {
       matches: new Map(matches.map((match) => [match.id, match])),
       firstRound: firstRoundIds(matches),
       dragging,
+      pending,
     }),
-    [matches, dragging],
+    [matches, dragging, pending],
   )
   const moving = dragging ? state.matches.get(dragging.match_id)?.slots[dragging.slot] : undefined
 
@@ -108,7 +110,16 @@ export function SwapProvider({ matches, onSwap, children }: SwapProviderProps) {
           </span>
         ))}
       </span>,
-      { label: 'Undo', onClick: () => void onSwap(to, from).catch(notify.error) },
+      { label: 'Undo', onClick: () => void run(to, from).catch(notify.error) },
+    )
+  }
+
+  // Marks both sides busy until the swap is done and the bracket shows where everyone now is.
+  const run = (from: SideRef, to: SideRef) => {
+    const ids = [`${from.match_id}:${from.slot}`, `${to.match_id}:${to.slot}`]
+    setPending((current) => new Set([...current, ...ids]))
+    return onSwap(from, to).finally(() =>
+      setPending((current) => new Set([...current].filter((id) => !ids.includes(id)))),
     )
   }
 
@@ -123,7 +134,7 @@ export function SwapProvider({ matches, onSwap, children }: SwapProviderProps) {
     if (!target || sideBlock(target, state.firstRound)) return
     const mover = state.matches.get(from.match_id)?.slots[from.slot]?.participant_name ?? 'Someone'
     const other = target.slots[to.slot]?.participant_name ?? null
-    onSwap(from, to)
+    run(from, to)
       .then((result) => report(from, to, result, mover, other))
       .catch(notify.error)
   }

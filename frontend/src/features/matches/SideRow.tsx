@@ -11,6 +11,7 @@ import {
   MenuList,
   MenuPopover,
   MenuTrigger,
+  Spinner,
   Tooltip,
   makeStyles,
   mergeClasses,
@@ -31,6 +32,13 @@ const useStyles = makeStyles({
   // While dragging: sides that can't take the player fade, the one under it is outlined.
   rowUnavailable: {
     opacity: 0.45,
+  },
+  rowPending: {
+    opacity: 0.6,
+  },
+  pendingSpinner: {
+    width: '24px',
+    flexShrink: 0,
   },
   rowLifted: {
     opacity: 0.4,
@@ -290,14 +298,18 @@ export function SideRow({ match, slot, divider, noOpponent, onPatch }: SideRowPr
           {ordinal(slot.placing)}
         </Badge>
       )}
-      {name !== null && (
-        <Avatar
-          size={24}
-          name={name}
-          color={isWinner ? 'brand' : 'neutral'}
-          image={slot.avatar_url ? { src: slot.avatar_url, alt: '' } : undefined}
-          aria-hidden
-        />
+      {swap.pending ? (
+        <Spinner size="extra-tiny" className={styles.pendingSpinner} aria-label="Moving" />
+      ) : (
+        name !== null && (
+          <Avatar
+            size={24}
+            name={name}
+            color={isWinner ? 'brand' : 'neutral'}
+            image={slot.avatar_url ? { src: slot.avatar_url, alt: '' } : undefined}
+            aria-hidden
+          />
+        )
       )}
       <span
         className={mergeClasses(
@@ -331,6 +343,7 @@ export function SideRow({ match, slot, divider, noOpponent, onPatch }: SideRowPr
     >
       <div
         ref={dragRef}
+        aria-busy={swap.pending || undefined}
         {...dragHandle}
         // Enter and Space on the name still open its menu; the row itself picks the player up.
         onKeyDown={(event) => event.target === event.currentTarget && startByKey?.(event)}
@@ -342,6 +355,7 @@ export function SideRow({ match, slot, divider, noOpponent, onPatch }: SideRowPr
           swap.canDrag && styles.rowDraggable,
           swap.active && !swap.isSource && swap.blocked !== null && styles.rowUnavailable,
           swap.isSource && styles.rowLifted,
+          swap.pending && styles.rowPending,
           swap.isOver && swap.blocked === null && styles.rowTarget,
         )}
       >
