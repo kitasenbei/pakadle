@@ -149,9 +149,10 @@ function rosterRules(db: Db): string | null {
 
 const ROSTER = ['signup', 'add', 'approve', 'unapprove', 'delete', 'ban', 'limits']
 
-const SEEDS = Number(process.env.INVARIANT_SEEDS ?? 60)
+const [first = 60, last] = (process.env.INVARIANT_SEEDS ?? '60').split('-').map(Number)
+const SEEDS = last === undefined ? { from: 1, to: first } : { from: first, to: last }
 
-for (let seed = 1; seed <= SEEDS; seed++) {
+for (let seed = SEEDS.from; seed <= SEEDS.to; seed++) {
   test(`no sequence of edits leaves a bracket or its roster unsound (seed ${seed})`, async () => {
     const next = random(seed)
     const pick = <T>(items: T[]): T => items[Math.floor(next() * items.length)] as T
@@ -314,9 +315,12 @@ for (let seed = 1; seed <= SEEDS; seed++) {
     for (;;) {
       const ready = allMatches(db).find((match) => !match.is_completed && seated(match).length >= 2)
       if (!ready) break
-      const status = await finish(app, ready, seated(ready))
-      trail.push(`play out: match ${ready.id} -> ${status}`)
-      assert.equal(status, 200, `a match that was ready could not be played\n${context()}`)
+      const result = await call<{ detail?: string }>(app, 'PUT', `/matches/${ready.id}`, {
+        match_status: 'completed',
+        slots: ready.slots.map((slot, index) => ({ slot: slot.slot, placing: index + 1 })),
+      })
+      trail.push(`play out: match ${ready.id} -> ${result.status} ${result.body.detail ?? ''}`)
+      assert.equal(result.status, 200, `a match that was ready could not be played\n${context()}`)
     }
     const stranded = allMatches(db).filter((match) => !match.is_completed && seated(match).length > 0)
     assert.deepEqual(
