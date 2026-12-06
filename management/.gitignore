@@ -3,3 +3,5 @@ dist
 .env
 *.db
 *.db-journal
+playwright-report
+test-results

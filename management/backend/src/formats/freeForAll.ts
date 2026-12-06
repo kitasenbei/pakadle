@@ -1,4 +1,4 @@
-import { LIMITS } from '../limits'
+import { LIMITS } from '@pakadle/shared'
 import { addAdvancement, insertMatch } from '../store/matches'
 import { insertStage } from '../store/stages'
 import { type FormatDefinition, at } from './types'

@@ -50,7 +50,7 @@ export const PASSWORD = 'correct horse battery staple'
 
 // Uses a one-time setup link the way a person would, choosing PASSWORD, and returns the
 // session it signs them into, which call() can send as a Bearer token.
-export async function activate(app: Hono<AppEnv>, code: string): Promise<string> {
+async function activate(app: Hono<AppEnv>, code: string): Promise<string> {
   const response = await app.request('/api/auth/setup', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -135,7 +135,7 @@ export function target(match: Match, placing: number): number | null {
   return match.advancements.find((rule) => rule.placing === placing)?.target_match_id ?? null
 }
 
-export function rank(match: Match, order: number[]) {
+function rank(match: Match, order: number[]) {
   return {
     match_status: 'completed',
     slots: match.slots.map((slot) => ({
@@ -154,7 +154,7 @@ export async function win(app: Hono<AppEnv>, match: Match, winnerId: number): Pr
   assert.equal(await finish(app, match, [winnerId]), 200)
 }
 
-export const byEntry = (match: Match): number[] => [...seated(match)].sort((a, b) => a - b)
+const byEntry = (match: Match): number[] => [...seated(match)].sort((a, b) => a - b)
 
 export async function playAll(
   { app, db }: Harness,

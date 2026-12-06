@@ -75,7 +75,9 @@ test('a setup link names its account, works once and then is gone', async () => 
 test('an expired setup link no longer works', async () => {
   const { app, db } = setup(0)
   const created = await call<{ user: { id: number }; setup: { code: string } }>(app, 'POST', '/users', { name: 'Rex' })
-  db.prepare("UPDATE users SET setup_expires_at = '2000-01-01T00:00:00.000Z' WHERE id = ?").run(created.body.user.id)
+  db.$client
+    .prepare("UPDATE users SET setup_expires_at = '2000-01-01T00:00:00.000Z' WHERE id = ?")
+    .run(created.body.user.id)
   assert.equal((await post(app, '/auth/setup', { code: created.body.setup.code, password: PASSWORD })).status, 404)
 })
 

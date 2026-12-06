@@ -16,6 +16,7 @@ import {
   win,
   winner,
 } from './helpers'
+import type { Match } from '../src/types'
 
 for (const size of [4, 8, 16, 32]) {
   test(`double elimination has a consistent structure for ${size} participants`, async () => {
@@ -278,4 +279,52 @@ test('a participant counts as placed only once seated in a match', async () => {
     (await list()).body.participants.map((participant) => participant.is_placed),
     [true, true, true, true, false],
   )
+})
+
+test('a cancelled match sends on whoever it placed first and nobody waits for the rest', async () => {
+  const { app, db } = setup(16)
+  await generate(app, 'single_elimination')
+  const round = allMatches(db).filter((match) => match.round_name === 'Round of 16')
+  const next = (match: Match) => target(match, 1) as number
+  const upper = round.filter((match) => next(match) === next(round[0] as Match))
+  const lower = round.filter((match) => next(match) === next(round.at(-1) as Match))
+  const [played, walkover] = upper as [Match, Match]
+  const [dropped, alone] = lower as [Match, Match]
+  const first = (match: Match) => seated(match)[0] as number
+
+  await win(app, played, first(played))
+  const withWinner = await call(app, 'PUT', `/matches/${walkover.id}`, {
+    match_status: 'cancelled',
+    slots: [{ slot: 0, placing: 1 }],
+  })
+  assert.equal(withWinner.status, 200)
+  assert.equal((await call(app, 'PUT', `/matches/${dropped.id}`, { match_status: 'cancelled' })).status, 200)
+  await win(app, alone, first(alone))
+
+  assert.deepEqual(seated(find(db, next(played))).sort(), [first(played), first(walkover)].sort())
+  const unopposed = find(db, next(dropped))
+  assert.ok(unopposed.is_bye && unopposed.is_completed, 'the match after a cancelled one is not waited on')
+  assert.deepEqual(seated(find(db, target(unopposed, 1) as number)), [first(alone)])
+  const playing = active(db)
+  for (const out of [...seated(dropped), seated(walkover)[1] as number]) {
+    assert.ok(!playing.includes(out), `participant ${out} is out`)
+  }
+  assert.ok(playing.includes(first(walkover)))
+
+  assert.equal((await call(app, 'PUT', `/matches/${dropped.id}`, { match_status: 'scheduled' })).status, 200)
+  assert.ok(!find(db, next(dropped)).is_bye, 'reopening the cancelled match brings its next match back')
+  assert.deepEqual(seated(find(db, target(unopposed, 1) as number)), [])
+  assert.deepEqual(
+    seated(dropped).filter((id) => !active(db).includes(id)),
+    [],
+  )
+})
+
+test('a bye has no result to cancel', async () => {
+  const { app, db } = setup(3)
+  await generate(app, 'single_elimination')
+  const bye = allMatches(db).find((match) => match.is_bye) as Match
+  const before = JSON.stringify(allMatches(db))
+  assert.equal((await call(app, 'PUT', `/matches/${bye.id}`, { match_status: 'cancelled' })).status, 409)
+  assert.equal(JSON.stringify(allMatches(db)), before)
 })

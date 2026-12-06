@@ -1,11 +1,11 @@
 import { DatabaseSync } from 'node:sqlite'
+import { type NodeSQLiteDatabase, drizzle } from 'drizzle-orm/node-sqlite'
 import { DEFAULT_POLICIES } from './defaultPolicies'
 
-export type Db = DatabaseSync
-export type SqlValue = string | number | null
-export type Row = Record<string, unknown>
+export type Db = NodeSQLiteDatabase & { $client: DatabaseSync }
+type Sqlite = DatabaseSync
 
-export const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
+const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 
 const BASELINE = `
 CREATE TABLE users (
@@ -113,7 +113,7 @@ CREATE TABLE advancements (
 CREATE INDEX ix_advancements_target ON advancements (target_match_id);
 `
 
-function baseline(db: Db): void {
+function baseline(db: Sqlite): void {
   db.exec(BASELINE)
   const insertPolicy = db.prepare('INSERT INTO policies (name, system_key) VALUES (?, ?)')
   const insertPermission = db.prepare('INSERT INTO policy_permissions (policy_id, permission) VALUES (?, ?)')
@@ -125,13 +125,13 @@ function baseline(db: Db): void {
   }
 }
 
-function addEventColor(db: Db): void {
+function addEventColor(db: Sqlite): void {
   db.exec('ALTER TABLE events ADD COLUMN color TEXT')
 }
 
 // A name now identifies one person. Any duplicates from before get a number ("Dog 2"),
 // oldest account keeping the plain name, before the index makes it a rule.
-function uniqueUserNames(db: Db): void {
+function uniqueUserNames(db: Sqlite): void {
   const taken = new Set<string>()
   const rename = db.prepare('UPDATE users SET name = ? WHERE id = ?')
   for (const row of db.prepare('SELECT id, name FROM users ORDER BY id').all()) {
@@ -151,7 +151,7 @@ function uniqueUserNames(db: Db): void {
 // Sign-in moves from per-account tokens to a handle and password with server-side sessions.
 // Accounts get a password through a one-time setup link. The old tokens stop working: only the
 // main account keeps one, its ADMIN_TOKEN recovery key, which is rewritten at every start.
-function passwordsAndSessions(db: Db): void {
+function passwordsAndSessions(db: Sqlite): void {
   db.exec(`
     ALTER TABLE users ADD COLUMN password_hash TEXT;
     ALTER TABLE users ADD COLUMN setup_hash TEXT;
@@ -172,7 +172,7 @@ function passwordsAndSessions(db: Db): void {
 
 // Deleting an event or an account moves it to a trash only the main account sees, restores or
 // empties. Also adds any built-in policy the database does not have yet (Pakadle Moderation).
-function trashAndModeration(db: Db): void {
+function trashAndModeration(db: Sqlite): void {
   db.exec(`
     ALTER TABLE events ADD COLUMN deleted_at TEXT;
     ALTER TABLE events ADD COLUMN deleted_by INTEGER REFERENCES users (id) ON DELETE SET NULL;
@@ -183,7 +183,7 @@ function trashAndModeration(db: Db): void {
 }
 
 // Adds any built-in policy the database does not have yet, by name.
-function addMissingDefaultPolicies(db: Db): void {
+function addMissingDefaultPolicies(db: Sqlite): void {
   const exists = db.prepare('SELECT 1 FROM policies WHERE name = ? COLLATE NOCASE')
   const insertPolicy = db.prepare('INSERT INTO policies (name, system_key) VALUES (?, ?)')
   const insertPermission = db.prepare('INSERT INTO policy_permissions (policy_id, permission) VALUES (?, ?)')
@@ -200,7 +200,7 @@ function addMissingDefaultPolicies(db: Db): void {
 
 // An invite is a one-time link that becomes an account when used: the person picks their own
 // handle and password. It can carry the access the account starts with.
-function invites(db: Db): void {
+function invites(db: Sqlite): void {
   db.exec(`
     CREATE TABLE invites (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -220,7 +220,7 @@ function invites(db: Db): void {
 // Players can register for an event with Discord through a public link. Only their Discord ID
 // (to stop double sign-ups), display name and avatar are kept, as a participant; no account.
 // An event can hide avatars, which load from Discord and so tell Discord who is looking.
-function discordRegistration(db: Db): void {
+function discordRegistration(db: Sqlite): void {
   db.exec(`
     ALTER TABLE events ADD COLUMN registration_code TEXT;
     ALTER TABLE events ADD COLUMN registration_open INTEGER NOT NULL DEFAULT 0;
@@ -236,7 +236,7 @@ function discordRegistration(db: Db): void {
 // A Discord-registered player can say when they're free through a personal link, after proving
 // with Discord that they are that player. Times are real dates: half-hours counted from the Unix
 // epoch (UTC), so a mark means one specific day and time.
-function availability(db: Db): void {
+function availability(db: Sqlite): void {
   db.exec(`
     ALTER TABLE participants ADD COLUMN availability_code TEXT;
     ALTER TABLE participants ADD COLUMN availability TEXT;
@@ -250,7 +250,7 @@ function availability(db: Db): void {
 
 // The point of an event's image that stays in view wherever it is cropped (banner, cards, the
 // registration page), as percentages across and down. The centre until someone picks another.
-function imageFocus(db: Db): void {
+function imageFocus(db: Sqlite): void {
   db.exec(`
     ALTER TABLE events ADD COLUMN image_focus_x REAL NOT NULL DEFAULT 50;
     ALTER TABLE events ADD COLUMN image_focus_y REAL NOT NULL DEFAULT 50;
@@ -259,7 +259,7 @@ function imageFocus(db: Db): void {
 
 // Players sign in with Discord to look at the events they're in. They get no account: just a
 // short session tied to their Discord ID, which sees those events and nothing else.
-function playerSessions(db: Db): void {
+function playerSessions(db: Sqlite): void {
   db.exec(`
     CREATE TABLE player_sessions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -274,7 +274,7 @@ function playerSessions(db: Db): void {
 
 // An organizer can ban a Discord account from all their events. It reaches only the events
 // that organizer owns, never the rest of the site.
-function organizerBans(db: Db): void {
+function organizerBans(db: Sqlite): void {
   db.exec(`
     CREATE TABLE bans (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -290,7 +290,7 @@ function organizerBans(db: Db): void {
 
 // Ambassadors invite new organizers. The Owner policy gains the new permission, and the built-in
 // Pakadle Ambassador policy is added.
-function ambassadors(db: Db): void {
+function ambassadors(db: Sqlite): void {
   db.prepare(
     `INSERT OR IGNORE INTO policy_permissions (policy_id, permission)
     SELECT id, 'organizers.invite' FROM policies WHERE system_key = 'owner'`,
@@ -299,14 +299,23 @@ function ambassadors(db: Db): void {
 }
 
 // A small copy of each event's image for the event list, which otherwise loads the full image.
-function thumbnails(db: Db): void {
+function thumbnails(db: Sqlite): void {
   db.exec(`
     ALTER TABLE events ADD COLUMN thumbnail BLOB;
     ALTER TABLE events ADD COLUMN thumbnail_type TEXT;
   `)
 }
 
-const MIGRATIONS: Array<(db: Db) => void> = [
+// Two numbers bound an event: how many players can be approved (the bracket's room), and how many
+// people can sign up through the link, approved or waiting. A ban remembers the event it was made in.
+function playerLimit(db: Sqlite): void {
+  db.exec(`
+    ALTER TABLE events ADD COLUMN player_limit INTEGER;
+    ALTER TABLE bans ADD COLUMN event_id INTEGER REFERENCES events (id) ON DELETE SET NULL;
+  `)
+}
+
+const MIGRATIONS: Array<(db: Sqlite) => void> = [
   baseline,
   addEventColor,
   uniqueUserNames,
@@ -320,72 +329,48 @@ const MIGRATIONS: Array<(db: Db) => void> = [
   organizerBans,
   ambassadors,
   thumbnails,
+  playerLimit,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length
 
-const openTransactions = new WeakSet<Db>()
+const openTransactions = new WeakSet<Sqlite>()
 
 export function transaction<T>(db: Db, fn: () => T): T {
-  if (openTransactions.has(db)) {
+  const client = db.$client
+  if (openTransactions.has(client)) {
     return fn()
   }
-  openTransactions.add(db)
-  db.exec('BEGIN')
+  openTransactions.add(client)
+  client.exec('BEGIN')
   try {
     const result = fn()
-    db.exec('COMMIT')
+    client.exec('COMMIT')
     return result
   } catch (error) {
-    db.exec('ROLLBACK')
+    client.exec('ROLLBACK')
     throw error
   } finally {
-    openTransactions.delete(db)
+    openTransactions.delete(client)
   }
 }
 
 export function schemaVersion(db: Db): number {
-  return Number(db.prepare('PRAGMA user_version').get()?.user_version ?? 0)
+  return Number(db.$client.prepare('PRAGMA user_version').get()?.user_version ?? 0)
 }
 
 export function openDatabase(path: string): Db {
-  const db = new DatabaseSync(path)
-  db.exec('PRAGMA foreign_keys = ON')
+  const db = drizzle({ client: new DatabaseSync(path) })
+  db.$client.exec('PRAGMA foreign_keys = ON')
   const current = schemaVersion(db)
   if (current > MIGRATIONS.length) {
     throw new Error(`Database schema version ${current} is newer than this application supports`)
   }
   MIGRATIONS.slice(current).forEach((migrate, offset) => {
     transaction(db, () => {
-      migrate(db)
-      db.exec(`PRAGMA user_version = ${current + offset + 1}`)
+      migrate(db.$client)
+      db.$client.exec(`PRAGMA user_version = ${current + offset + 1}`)
     })
   })
   return db
-}
-
-export function toSql(value: string | number | boolean | null): SqlValue {
-  return typeof value === 'boolean' ? (value ? 1 : 0) : value
-}
-
-export function updateRow(
-  db: Db,
-  table: 'events' | 'participants' | 'matches',
-  id: number,
-  fields: Record<string, string | number | boolean | null | undefined>,
-): void {
-  const entries = Object.entries(fields).filter(
-    (entry): entry is [string, string | number | boolean | null] => entry[1] !== undefined,
-  )
-  if (entries.length === 0) {
-    return
-  }
-  const assignments = entries.map(([column]) => `${column} = ?`)
-  if (table === 'matches') {
-    assignments.push(`updated_at = ${NOW}`)
-  }
-  db.prepare(`UPDATE ${table} SET ${assignments.join(', ')} WHERE id = ?`).run(
-    ...entries.map(([, value]) => toSql(value)),
-    id,
-  )
 }

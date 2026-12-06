@@ -1,5 +1,7 @@
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
-import { type Db, NOW } from '../db'
+import { and, eq, gt, sql } from 'drizzle-orm'
+import type { Db } from '../db'
+import { now, playerSessions, sessions, users } from '../schema'
 
 // Remembered sessions last a month; others end with the browser and, at the latest, after a day.
 const REMEMBERED_DAYS = 30
@@ -21,7 +23,7 @@ function inDays(days: number): string {
 }
 
 // Stored as scrypt$N$r$p$salt$hash, so the cost can be raised later without breaking old hashes.
-export function hashPassword(password: string): string {
+function hashPassword(password: string): string {
   const salt = randomBytes(16)
   const hash = scryptSync(password, salt, KEY_LENGTH, SCRYPT)
   return ['scrypt', SCRYPT.N, SCRYPT.r, SCRYPT.p, salt.toString('base64'), hash.toString('base64')].join('$')
@@ -46,42 +48,45 @@ export function verifyPassword(password: string, stored: string): boolean {
 export const DECOY_HASH = hashPassword(secret())
 
 export function passwordHashOf(db: Db, userId: number): string | null {
-  const row = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(userId)
-  return typeof row?.password_hash === 'string' ? row.password_hash : null
+  return db.select({ hash: users.passwordHash }).from(users).where(eq(users.id, userId)).get()?.hash ?? null
 }
 
 export function setPassword(db: Db, userId: number, password: string): void {
-  db.prepare('UPDATE users SET password_hash = ?, setup_hash = NULL, setup_expires_at = NULL WHERE id = ?').run(
-    hashPassword(password),
-    userId,
-  )
+  db.update(users)
+    .set({ passwordHash: hashPassword(password), setupHash: null, setupExpiresAt: null })
+    .where(eq(users.id, userId))
+    .run()
 }
 
 export function createSession(db: Db, userId: number, remember: boolean): { token: string; expiresAt: string } {
   const token = secret()
   const expiresAt = inDays(remember ? REMEMBERED_DAYS : SESSION_DAYS)
-  db.prepare('INSERT INTO sessions (user_id, token_hash, expires_at) VALUES (?, ?, ?)').run(
-    userId,
-    sha256(token),
-    expiresAt,
-  )
+  db.insert(sessions)
+    .values({ userId, tokenHash: sha256(token), expiresAt })
+    .run()
   return { token, expiresAt }
 }
 
 export function sessionUserId(db: Db, token: string): number | null {
-  const row = db.prepare(`SELECT user_id FROM sessions WHERE token_hash = ? AND expires_at > ${NOW}`).get(sha256(token))
-  return row ? Number(row.user_id) : null
+  const row = db
+    .select({ userId: sessions.userId })
+    .from(sessions)
+    .where(and(eq(sessions.tokenHash, sha256(token)), gt(sessions.expiresAt, now)))
+    .get()
+  return row?.userId ?? null
 }
 
 export function deleteSession(db: Db, token: string): void {
-  db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(token))
+  db.delete(sessions)
+    .where(eq(sessions.tokenHash, sha256(token)))
+    .run()
 }
 
 export function deleteSessionsOf(db: Db, userId: number, except: string | null = null): void {
-  db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash IS NOT ?').run(
-    userId,
-    except === null ? null : sha256(except),
-  )
+  const kept = except === null ? null : sha256(except)
+  db.delete(sessions)
+    .where(and(eq(sessions.userId, userId), sql`${sessions.tokenHash} IS NOT ${kept}`))
+    .run()
 }
 
 // A new setup link signs the person out everywhere and clears their password until they use it,
@@ -89,18 +94,21 @@ export function deleteSessionsOf(db: Db, userId: number, except: string | null =
 export function issueSetup(db: Db, userId: number): { code: string; expiresAt: string } {
   const code = secret()
   const expiresAt = inDays(SETUP_DAYS)
-  db.prepare('UPDATE users SET password_hash = NULL, setup_hash = ?, setup_expires_at = ? WHERE id = ?').run(
-    sha256(code),
-    expiresAt,
-    userId,
-  )
+  db.update(users)
+    .set({ passwordHash: null, setupHash: sha256(code), setupExpiresAt: expiresAt })
+    .where(eq(users.id, userId))
+    .run()
   deleteSessionsOf(db, userId)
   return { code, expiresAt }
 }
 
 export function setupUserId(db: Db, code: string): number | null {
-  const row = db.prepare(`SELECT id FROM users WHERE setup_hash = ? AND setup_expires_at > ${NOW}`).get(sha256(code))
-  return row ? Number(row.id) : null
+  const row = db
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.setupHash, sha256(code)), gt(users.setupExpiresAt, now)))
+    .get()
+  return row?.id ?? null
 }
 
 const PLAYER_SESSION_HOURS = 12
@@ -108,22 +116,24 @@ const PLAYER_SESSION_HOURS = 12
 export function createPlayerSession(db: Db, discordId: string, name: string): string {
   const token = secret()
   const expires = new Date(Date.now() + PLAYER_SESSION_HOURS * 60 * 60 * 1000).toISOString()
-  db.prepare('INSERT INTO player_sessions (token_hash, discord_id, name, expires_at) VALUES (?, ?, ?, ?)').run(
-    sha256(token),
-    discordId,
-    name,
-    expires,
-  )
+  db.insert(playerSessions)
+    .values({ tokenHash: sha256(token), discordId, name, expiresAt: expires })
+    .run()
   return token
 }
 
 export function findPlayerSession(db: Db, token: string): { discord_id: string; name: string } | null {
-  const row = db
-    .prepare(`SELECT discord_id, name FROM player_sessions WHERE token_hash = ? AND expires_at > ${NOW}`)
-    .get(sha256(token))
-  return row ? { discord_id: String(row.discord_id), name: String(row.name) } : null
+  return (
+    db
+      .select({ discord_id: playerSessions.discordId, name: playerSessions.name })
+      .from(playerSessions)
+      .where(and(eq(playerSessions.tokenHash, sha256(token)), gt(playerSessions.expiresAt, now)))
+      .get() ?? null
+  )
 }
 
 export function deletePlayerSession(db: Db, token: string): void {
-  db.prepare('DELETE FROM player_sessions WHERE token_hash = ?').run(sha256(token))
+  db.delete(playerSessions)
+    .where(eq(playerSessions.tokenHash, sha256(token)))
+    .run()
 }

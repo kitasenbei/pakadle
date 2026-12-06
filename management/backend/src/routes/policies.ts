@@ -1,9 +1,8 @@
 import { Hono } from 'hono'
-import { z } from 'zod'
 import type { Db } from '../db'
 import { AppError } from '../errors'
-import { type AppContext, type AppEnv, parseBody, parseId, requireGlobal } from '../http'
-import { LIMITS } from '../limits'
+import { type AppContext, type AppEnv, parseId, requireGlobal, validate } from '../http'
+import { policySchema, policyUpdateSchema } from '@pakadle/shared'
 import {
   countGrantsOfPolicy,
   deletePolicy,
@@ -15,11 +14,6 @@ import {
   updatePolicy,
 } from '../store/access'
 import type { Permission, Policy, User } from '../types'
-
-const policySchema = z.object({
-  name: z.string().trim().min(1).max(LIMITS.round_name_length),
-  permissions: z.array(z.string()).max(64),
-})
 
 export function policyRoutes(db: Db): Hono<AppEnv> {
   const router = new Hono<AppEnv>()
@@ -62,16 +56,16 @@ export function policyRoutes(db: Db): Hono<AppEnv> {
     c.json({ policies: grantablePolicies(db, c.get('user')) }),
   )
 
-  router.post('/', managesPolicies, async (c) => {
-    const data = await parseBody(c, policySchema)
+  router.post('/', managesPolicies, validate(policySchema), (c) => {
+    const data = c.req.valid('json')
     const permissions = grantableOnly(c.get('user'), data.permissions)
     requireFreeName(data.name, null)
     return c.json(insertPolicy(db, { name: data.name, permissions }), 201)
   })
 
-  router.put('/:id', managesPolicies, async (c) => {
+  router.put('/:id', managesPolicies, validate(policyUpdateSchema), (c) => {
     const policy = requireEditable(c)
-    const data = await parseBody(c, policySchema.partial())
+    const data = c.req.valid('json')
     const permissions = data.permissions === undefined ? undefined : grantableOnly(c.get('user'), data.permissions)
     if (data.name !== undefined && data.name !== policy.name) {
       if (policy.is_builtin) {

@@ -1,11 +1,9 @@
 import { type Context, Hono } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
-import { z } from 'zod'
 import type { Db } from '../db'
 import { AppError } from '../errors'
-import { type AppEnv, parseBody } from '../http'
+import { type AppEnv, validate } from '../http'
 import {
-  MAX_SLOTS,
   findAvailabilityTarget,
   getAvailability,
   hasAvailabilitySession,
@@ -14,14 +12,10 @@ import {
 } from '../store/availability'
 import { getParticipant } from '../store/participants'
 import { type DiscordAnswer, type DiscordOptions, discordSignIn } from './discord'
+import { availabilitySaveSchema } from '@pakadle/shared'
 
 const SESSION_COOKIE = 'pm_availability'
 const COOKIE_PATH = '/api/availability'
-
-const saveSchema = z.object({
-  slots: z.array(z.number().int().min(0)).max(MAX_SLOTS),
-  time_zone: z.string().max(64).nullable().optional(),
-})
 
 // A player's personal page for saying when they're free. The link alone is not enough: they
 // prove with Discord that they are the account that registered, then get a short session.
@@ -82,15 +76,15 @@ export function availabilityRoutes(db: Db, options: DiscordOptions) {
 
   router.get('/:code/discord', (c) => {
     target(c)
-    return discord.start(c, 'availability', c.req.param('code') ?? '')
+    return discord.start(c, 'availability', c.req.param('code'))
   })
 
-  router.put('/:code', async (c) => {
+  router.put('/:code', validate(availabilitySaveSchema), (c) => {
     const found = target(c)
     if (!signedIn(c, found.participant_id)) {
       throw new AppError(401, 'Confirm with Discord first')
     }
-    const data = await parseBody(c, saveSchema)
+    const data = c.req.valid('json')
     saveAvailability(db, found.participant_id, data.slots, data.time_zone ?? null)
     return c.json(getAvailability(db, found.participant_id))
   })

@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { type Db, NOW } from '../db'
-import type { GrantScope } from '../types'
+import { type SQL, and, desc, eq, gt, isNull } from 'drizzle-orm'
+import type { Db } from '../db'
+import { events, invites, now, policies, users } from '../schema'
+import type { GrantScope, Invite } from '../types'
 
 const INVITE_DAYS = 7
 
@@ -14,26 +16,25 @@ export interface InviteAccess {
   event_id: number | null
 }
 
-export interface Invite {
-  id: number
-  created_by: number | null
-  created_by_name: string | null
-  policy_id: number | null
-  policy_name: string | null
-  scope: GrantScope | null
-  event_id: number | null
-  event_name: string | null
-  expires_at: string
+function pending(db: Db, where: SQL | undefined) {
+  return db
+    .select({
+      id: invites.id,
+      created_by: invites.createdBy,
+      created_by_name: users.name,
+      policy_id: invites.policyId,
+      policy_name: policies.name,
+      scope: invites.scope,
+      event_id: invites.eventId,
+      event_name: events.name,
+      expires_at: invites.expiresAt,
+    })
+    .from(invites)
+    .leftJoin(users, eq(users.id, invites.createdBy))
+    .leftJoin(policies, eq(policies.id, invites.policyId))
+    .leftJoin(events, eq(events.id, invites.eventId))
+    .where(and(isNull(invites.usedAt), gt(invites.expiresAt, now), where))
 }
-
-const SELECT = `SELECT i.id, i.created_by, creator.name AS created_by_name, i.policy_id, p.name AS policy_name,
-    i.scope, i.event_id, e.name AS event_name, i.expires_at
-  FROM invites i
-  LEFT JOIN users creator ON creator.id = i.created_by
-  LEFT JOIN policies p ON p.id = i.policy_id
-  LEFT JOIN events e ON e.id = i.event_id`
-
-const PENDING = `i.used_at IS NULL AND i.expires_at > ${NOW}`
 
 export function createInvite(
   db: Db,
@@ -42,35 +43,40 @@ export function createInvite(
 ): { id: number; code: string; expiresAt: string } {
   const code = randomBytes(32).toString('base64url')
   const expiresAt = new Date(Date.now() + INVITE_DAYS * 24 * 60 * 60 * 1000).toISOString()
-  const result = db
-    .prepare(
-      'INSERT INTO invites (code_hash, created_by, policy_id, scope, event_id, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
-    )
-    .run(sha256(code), createdBy, access?.policy_id ?? null, access?.scope ?? null, access?.event_id ?? null, expiresAt)
-  return { id: Number(result.lastInsertRowid), code, expiresAt }
+  const { id } = db
+    .insert(invites)
+    .values({
+      codeHash: sha256(code),
+      createdBy,
+      policyId: access?.policy_id ?? null,
+      scope: access?.scope ?? null,
+      eventId: access?.event_id ?? null,
+      expiresAt,
+    })
+    .returning({ id: invites.id })
+    .get()
+  return { id, code, expiresAt }
 }
 
 // Unused, unexpired invites; createdBy narrows them to one person's.
 export function listPendingInvites(db: Db, createdBy: number | null): Invite[] {
-  return db
-    .prepare(`${SELECT} WHERE ${PENDING} AND (? IS NULL OR i.created_by = ?) ORDER BY i.id DESC`)
-    .all(createdBy, createdBy) as unknown as Invite[]
+  return pending(db, createdBy === null ? undefined : eq(invites.createdBy, createdBy))
+    .orderBy(desc(invites.id))
+    .all()
 }
 
 export function getPendingInvite(db: Db, id: number): Invite | null {
-  const row = db.prepare(`${SELECT} WHERE i.id = ? AND ${PENDING}`).get(id)
-  return row ? (row as unknown as Invite) : null
+  return pending(db, eq(invites.id, id)).get() ?? null
 }
 
 export function findPendingInviteByCode(db: Db, code: string): Invite | null {
-  const row = db.prepare(`${SELECT} WHERE i.code_hash = ? AND ${PENDING}`).get(sha256(code))
-  return row ? (row as unknown as Invite) : null
+  return pending(db, eq(invites.codeHash, sha256(code))).get() ?? null
 }
 
 export function markInviteUsed(db: Db, id: number, userId: number): void {
-  db.prepare(`UPDATE invites SET used_by = ?, used_at = ${NOW} WHERE id = ?`).run(userId, id)
+  db.update(invites).set({ usedBy: userId, usedAt: now }).where(eq(invites.id, id)).run()
 }
 
 export function deleteInvite(db: Db, id: number): void {
-  db.prepare('DELETE FROM invites WHERE id = ?').run(id)
+  db.delete(invites).where(eq(invites.id, id)).run()
 }

@@ -1,30 +1,20 @@
 import { type Db, transaction } from '../db'
 import { AppError, ProgressionError } from '../errors'
-import { LIMITS } from '../limits'
-import { eventIdOfStage, getMatch, setSlotCount, updateMatchFields, updateSlot } from '../store/matches'
+import { LIMITS, type MatchPatch } from '@pakadle/shared'
+import {
+  eventIdOfStage,
+  feederRules,
+  finishedFeeders,
+  getMatch,
+  listMatches,
+  setSlotCount,
+  updateMatchFields,
+  updateSlot,
+} from '../store/matches'
 import { getParticipant } from '../store/participants'
-import { refreshStageCompletion } from '../store/stages'
-import { FINISHED_STATUSES, type Match, type MatchSlot, type MatchStatus, type ProgressionResult } from '../types'
-import { progressMatch, retractProgression } from './progression'
-
-export interface SlotPatch {
-  slot: number
-  participant_id?: number | null
-  score?: number | null
-  placing?: number | null
-  forfeited?: boolean
-}
-
-export interface MatchPatch {
-  round_name?: string | null
-  match_status?: MatchStatus
-  scheduled_time?: string | null
-  match_link?: string | null
-  referee_name?: string | null
-  forfeit_reason?: string | null
-  slot_count?: number
-  slots?: SlotPatch[]
-}
+import { getStage, listStageSummaries, refreshStageCompletion } from '../store/stages'
+import { FINISHED_STATUSES, type Match, type MatchSlot, type ProgressionResult } from '../types'
+import { progressMatch, retractProgression, settleByes } from './progression'
 
 type SlotState = Omit<MatchSlot, 'participant_name' | 'avatar_url'>
 
@@ -81,6 +71,74 @@ function validate(db: Db, eventId: number | null, slots: SlotState[]): void {
   }
 }
 
+const seatedIn = (slots: SlotState[]) =>
+  new Set(slots.flatMap((slot) => (slot.participant_id === null ? [] : [slot.participant_id])))
+
+const nameOf = (db: Db, id: number) => getParticipant(db, id)?.name ?? 'This participant'
+
+const roundOf = (match: Match) => match.round_name ?? `match ${match.id}`
+
+// Someone who reached this match through a recorded result leaves it only when that result is reopened.
+function checkMoves(db: Db, before: Match, slots: SlotState[]): boolean {
+  const was = seatedIn(before.slots)
+  const now = seatedIn(slots)
+  const leaving = [...was].filter((id) => !now.has(id))
+  const arriving = [...now].filter((id) => !was.has(id))
+  // In a generated bracket the later rounds fill from results, and each free side there is kept
+  // for the result that will take it.
+  if (arriving.length > 0 && getStage(db, before.stage_id)?.format != null && feederRules(db, before.id).length > 0) {
+    throw new AppError(409, `Players reach ${roundOf(before)} through results. Rearrange the first round instead.`)
+  }
+  for (const id of arriving) {
+    if (getParticipant(db, id)?.is_registered === false) {
+      throw new AppError(
+        409,
+        `${nameOf(db, id)} is still waiting for approval. Approve them before putting them in a match.`,
+      )
+    }
+  }
+  for (const id of leaving) {
+    const feeder = finishedFeeders(db, before.id).find(({ match, placing }) =>
+      match.slots.some((slot) => slot.placing === placing && slot.participant_id === id),
+    )
+    if (feeder) {
+      throw new AppError(
+        409,
+        `${nameOf(db, id)} is here because of the result of ${roundOf(feeder.match)}. Reopen that match to change it.`,
+      )
+    }
+  }
+  return leaving.length > 0 || [...now].some((id) => !was.has(id))
+}
+
+// In a generated bracket a participant waits in one match at a time. Stages built by hand can
+// line up several, such as every game of a round robin.
+function checkOneOpenMatch(db: Db, eventId: number): void {
+  const generated = new Set(
+    listStageSummaries(db, eventId)
+      .filter((stage) => stage.format !== null)
+      .map((stage) => stage.id),
+  )
+  const waiting = new Map<number, Match>()
+  for (const match of listMatches(db, { eventId }).filter(
+    (candidate) => !candidate.is_completed && generated.has(candidate.stage_id),
+  )) {
+    for (const slot of match.slots) {
+      const id = slot.participant_id
+      const other = id === null ? undefined : waiting.get(id)
+      if (id !== null && other) {
+        throw new AppError(
+          409,
+          `${nameOf(db, id)} would be in both ${roundOf(other)} and ${roundOf(match)}. Take them out of one first.`,
+        )
+      }
+      if (id !== null) {
+        waiting.set(id, match)
+      }
+    }
+  }
+}
+
 function outcome(isCompleted: boolean, slots: SlotState[]): string | null {
   if (!isCompleted) {
     return null
@@ -118,8 +176,19 @@ export function applyMatchPatch(
     }
   }
 
-  const status = patch.match_status ?? before.match_status
-  const isCompleted = patch.match_status === undefined ? before.is_completed : FINISHED_STATUSES.includes(status)
+  const moved = checkMoves(db, before, slots)
+  // A bye only stands for "this side had no opponent", so a change of who is in it makes it a match to play.
+  const unbye = before.is_bye && moved
+  if (unbye && patch.match_status === undefined) {
+    for (const slot of slots) {
+      slot.placing = null
+      slot.score = null
+    }
+  }
+
+  const status = patch.match_status ?? (unbye ? 'scheduled' : before.match_status)
+  const isCompleted =
+    patch.match_status === undefined ? before.is_completed && !unbye : FINISHED_STATUSES.includes(status)
   if (isCompleted) {
     fillLastPlacing(slots)
   }
@@ -131,16 +200,26 @@ export function applyMatchPatch(
       }
     }
   }
-  validate(db, eventIdOfStage(db, before.stage_id), slots)
+  const eventId = eventIdOfStage(db, before.stage_id)
+  validate(db, eventId, slots)
+  if (moved && isCompleted && before.is_completed && !before.is_bye) {
+    throw new AppError(409, `Reopen ${roundOf(before)} before changing who played in it.`)
+  }
+  const sameResult = outcome(isCompleted, slots) === outcome(before.is_completed, before.slots)
+  if (before.is_bye && !unbye && (status !== before.match_status || !sameResult)) {
+    throw new AppError(409, `${roundOf(before)} has no opponent, so it has no result to change.`)
+  }
 
   return transaction(db, () => {
-    if (before.is_completed && outcome(true, before.slots) !== outcome(isCompleted, slots)) {
+    const resultChanged = outcome(before.is_completed, before.slots) !== outcome(isCompleted, slots)
+    if (before.is_completed && resultChanged) {
       retractProgression(db, before)
     }
     updateMatchFields(db, before.id, {
       round_name: patch.round_name,
-      match_status: patch.match_status,
+      match_status: unbye ? status : patch.match_status,
       is_completed: isCompleted,
+      is_bye: unbye ? false : undefined,
       scheduled_time: patch.scheduled_time,
       match_link: patch.match_link,
       referee_name: patch.referee_name,
@@ -158,17 +237,23 @@ export function applyMatchPatch(
     refreshStageCompletion(db, before.stage_id)
 
     const updated = getMatch(db, before.id) as Match
-    if (!updated.is_completed) {
-      return { match: updated, progression: null }
-    }
+    let progression: ProgressionResult | null = null
     try {
-      const progression = progressMatch(db, updated)
-      return { match: getMatch(db, before.id) as Match, progression }
+      if (updated.is_completed && resultChanged) {
+        progression = progressMatch(db, updated)
+      }
+      if (eventId !== null) {
+        settleByes(db, eventId)
+      }
     } catch (error) {
       if (error instanceof ProgressionError) {
         throw new AppError(409, error.message)
       }
       throw error
     }
+    if (eventId !== null) {
+      checkOneOpenMatch(db, eventId)
+    }
+    return { match: getMatch(db, before.id) as Match, progression }
   })
 }

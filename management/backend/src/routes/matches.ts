@@ -1,32 +1,12 @@
 import { Hono } from 'hono'
-import { z } from 'zod'
 import type { Db } from '../db'
 import { AppError } from '../errors'
-import { type AppEnv, parseBody, requireMatch } from '../http'
-import { LIMITS } from '../limits'
+import { type AppEnv, requireMatch, requireMatchWithId, validate } from '../http'
+import { matchPatchSchema, swapSchema } from '@pakadle/shared'
 import { applyMatchPatch } from '../services/matchUpdates'
+import { swapSides } from '../services/swap'
 import { matchAvailability } from '../store/availability'
 import { eventPermissions } from '../store/access'
-import { MATCH_STATUSES } from '../types'
-
-const slotPatchSchema = z.object({
-  slot: z.number().int().min(0),
-  participant_id: z.number().int().positive().nullable().optional(),
-  score: z.number().finite().nullable().optional(),
-  placing: z.number().int().positive().nullable().optional(),
-  forfeited: z.boolean().optional(),
-})
-
-const matchPatchSchema = z.object({
-  round_name: z.string().trim().max(LIMITS.round_name_length).nullable().optional(),
-  match_status: z.enum(MATCH_STATUSES).optional(),
-  scheduled_time: z.string().datetime({ offset: true }).nullable().optional(),
-  match_link: z.string().trim().max(LIMITS.link_length).nullable().optional(),
-  referee_name: z.string().trim().max(LIMITS.name_length).nullable().optional(),
-  forfeit_reason: z.string().trim().max(LIMITS.description_length).nullable().optional(),
-  slot_count: z.number().int().min(1).max(LIMITS.slots_per_match).optional(),
-  slots: z.array(slotPatchSchema).max(LIMITS.slots_per_match).optional(),
-})
 
 export function matchRoutes(db: Db): Hono<AppEnv> {
   const router = new Hono<AppEnv>()
@@ -38,9 +18,16 @@ export function matchRoutes(db: Db): Hono<AppEnv> {
     return c.json(matchAvailability(db, seated))
   })
 
-  router.put('/:id', async (c) => {
+  router.post('/swap', validate(swapSchema), (c) => {
+    const { from, to } = c.req.valid('json')
+    requireMatchWithId(db, c, from.match_id, 'stages.manage')
+    requireMatchWithId(db, c, to.match_id, 'stages.manage')
+    return c.json(swapSides(db, from, to))
+  })
+
+  router.put('/:id', validate(matchPatchSchema), (c) => {
     const { match, event } = requireMatch(db, c, 'matches.score')
-    const data = await parseBody(c, matchPatchSchema)
+    const data = c.req.valid('json')
     const restructures =
       (data.slot_count !== undefined && data.slot_count !== match.slots.length) ||
       (data.slots ?? []).some(

@@ -1,4 +1,4 @@
-import { Body1, makeStyles, tokens } from '@fluentui/react-components'
+import { Body1, makeStyles, mergeClasses, tokens } from '@fluentui/react-components'
 import { InfoRegular } from '@fluentui/react-icons'
 import type { ReactNode } from 'react'
 
@@ -12,6 +12,13 @@ const useStyles = makeStyles({
     backgroundColor: tokens.colorNeutralBackground3,
     color: tokens.colorNeutralForeground2,
   },
+  withAction: {
+    flexWrap: 'wrap',
+    alignItems: 'center',
+  },
+  text: {
+    flex: '1 1 240px',
+  },
   icon: {
     flexShrink: 0,
     fontSize: '18px',
@@ -21,12 +28,13 @@ const useStyles = makeStyles({
 })
 
 // A soft, tinted box for text that explains something: time zones, what is kept, what to do next.
-export function Note({ icon, children }: { icon?: ReactNode; children: ReactNode }) {
+export function Note({ icon, action, children }: { icon?: ReactNode; action?: ReactNode; children: ReactNode }) {
   const styles = useStyles()
   return (
-    <div className={styles.note}>
+    <div className={mergeClasses(styles.note, action !== undefined && styles.withAction)}>
       <span className={styles.icon}>{icon ?? <InfoRegular />}</span>
-      <Body1>{children}</Body1>
+      <Body1 className={styles.text}>{children}</Body1>
+      {action}
     </div>
   )
 }

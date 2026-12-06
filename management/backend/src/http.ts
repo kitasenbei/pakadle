@@ -1,3 +1,4 @@
+import { zValidator } from '@hono/zod-validator'
 import type { Context, MiddlewareHandler } from 'hono'
 import { getCookie } from 'hono/cookie'
 import type { z } from 'zod'
@@ -15,14 +16,15 @@ import type { Event, Match, Participant, Permission, Stage, User } from './types
 export type AppEnv = { Variables: { user: User } }
 export type AppContext = Context<AppEnv>
 
-export async function parseBody<T extends z.ZodTypeAny>(c: Context, schema: T): Promise<z.infer<T>> {
-  const raw: unknown = await c.req.json().catch(() => undefined)
-  const result = schema.safeParse(raw)
-  if (!result.success) {
-    const detail = result.error.issues.map((issue) => `${issue.path.join('.') || 'body'}: ${issue.message}`).join('; ')
-    throw new AppError(400, detail)
-  }
-  return result.data
+export function validate<T extends z.ZodType>(schema: T) {
+  return zValidator('json', schema, (result) => {
+    if (!result.success) {
+      const detail = result.error.issues
+        .map((issue) => `${issue.path.map(String).join('.') || 'body'}: ${issue.message}`)
+        .join('; ')
+      throw new AppError(400, detail)
+    }
+  })
 }
 
 export function parseId(c: Context, notFoundMessage: string): number {
@@ -129,7 +131,17 @@ export function requireParticipant(db: Db, c: AppContext, permission: Permission
 }
 
 export function requireMatch(db: Db, c: AppContext, permission: Permission): { match: Match; event: Event } {
-  const match = getMatch(db, parseId(c, 'Match not found'))
+  return requireMatchWithId(db, c, parseId(c, 'Match not found'), permission)
+}
+
+// The same check for a match named in the request body rather than the path.
+export function requireMatchWithId(
+  db: Db,
+  c: AppContext,
+  id: number,
+  permission: Permission,
+): { match: Match; event: Event } {
+  const match = getMatch(db, id)
   const event = authorizeEvent(db, c, match ? eventIdOfStage(db, match.stage_id) : null, permission, 'Match not found')
   return { match: match as Match, event }
 }

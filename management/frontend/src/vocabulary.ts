@@ -1,4 +1,4 @@
-import type { MatchStatus } from './types'
+import type { MatchStatus } from '@pakadle/shared'
 
 export interface Noun {
   one: string
@@ -37,7 +37,8 @@ export const vocabulary = {
   avatarsHelp:
     "Avatars load straight from Discord. Anyone who views this event's participants also connects to Discord, and Discord can see their IP address. Turn this off to show names only.",
   sideHelp: 'A side is one participant in a match. Most matches have 2 sides facing each other.',
-  bye: 'Bye',
+  bye: 'Forwarded',
+  noOpponent: 'No opponent',
   emptySide: 'TBD',
   unassigned: 'Unassigned',
   forfeitMark: 'FF',

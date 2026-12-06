@@ -1,52 +1,68 @@
-import type { Db, Row } from '../db'
+import { asc, count, eq, inArray, sql } from 'drizzle-orm'
+import type { Db } from '../db'
+import { matches, stages } from '../schema'
 import type { Stage, StageSummary } from '../types'
 
-function toStage<T extends Stage>(row: Row): T {
-  return { ...(row as unknown as T), is_completed: row.is_completed === 1 }
+const stageColumns = {
+  id: stages.id,
+  event_id: stages.eventId,
+  name: stages.name,
+  position: stages.position,
+  format: stages.format,
+  is_completed: stages.isCompleted,
+  created_at: stages.createdAt,
 }
 
 export function listStageSummaries(db: Db, eventId: number): StageSummary[] {
   return db
-    .prepare(
-      `SELECT s.*,
-        (SELECT COUNT(*) FROM matches m WHERE m.stage_id = s.id) AS total_matches,
-        (SELECT COUNT(*) FROM matches m WHERE m.stage_id = s.id AND m.is_completed = 1) AS completed_matches
-      FROM stages s
-      WHERE s.event_id = ?
-      ORDER BY s.position`,
-    )
-    .all(eventId)
-    .map((row) => toStage<StageSummary>(row))
+    .select({
+      ...stageColumns,
+      total_matches: sql`(SELECT COUNT(*) FROM ${matches} WHERE ${matches.stageId} = ${stages.id})`.mapWith(Number),
+      completed_matches:
+        sql`(SELECT COUNT(*) FROM ${matches} WHERE ${matches.stageId} = ${stages.id} AND ${matches.isCompleted} = 1)`.mapWith(
+          Number,
+        ),
+    })
+    .from(stages)
+    .where(eq(stages.eventId, eventId))
+    .orderBy(asc(stages.position))
+    .all()
 }
 
 export function getStage(db: Db, id: number): Stage | null {
-  const row = db.prepare('SELECT * FROM stages WHERE id = ?').get(id)
-  return row ? toStage<Stage>(row) : null
+  return db.select(stageColumns).from(stages).where(eq(stages.id, id)).get() ?? null
 }
 
 export function insertStage(db: Db, stage: { event_id: number; name: string; format?: string | null }): Stage {
   const next = db
-    .prepare('SELECT COALESCE(MAX(position), 0) + 1 AS position FROM stages WHERE event_id = ?')
-    .get(stage.event_id)
-  const result = db
-    .prepare('INSERT INTO stages (event_id, name, position, format) VALUES (?, ?, ?, ?)')
-    .run(stage.event_id, stage.name, Number(next?.position ?? 1), stage.format ?? null)
-  return getStage(db, Number(result.lastInsertRowid)) as Stage
+    .select({ position: sql`COALESCE(MAX(${stages.position}), 0) + 1`.mapWith(Number) })
+    .from(stages)
+    .where(eq(stages.eventId, stage.event_id))
+    .get()
+  const { id } = db
+    .insert(stages)
+    .values({ eventId: stage.event_id, name: stage.name, position: next?.position ?? 1, format: stage.format ?? null })
+    .returning({ id: stages.id })
+    .get()
+  return getStage(db, id) as Stage
 }
 
 export function deleteAllStages(db: Db, eventId: number): { stages: number; matches: number } {
-  const matches = db
-    .prepare('SELECT COUNT(*) AS total FROM matches WHERE stage_id IN (SELECT id FROM stages WHERE event_id = ?)')
-    .get(eventId)
-  const stages = db.prepare('DELETE FROM stages WHERE event_id = ?').run(eventId).changes
-  return { stages: Number(stages), matches: Number(matches?.total ?? 0) }
+  const ofEvent = db.select({ id: stages.id }).from(stages).where(eq(stages.eventId, eventId))
+  const matchCount =
+    db.select({ total: count() }).from(matches).where(inArray(matches.stageId, ofEvent)).get()?.total ?? 0
+  const deleted = db.delete(stages).where(eq(stages.eventId, eventId)).run()
+  return { stages: Number(deleted.changes), matches: matchCount }
 }
 
 export function refreshStageCompletion(db: Db, stageId: number): void {
-  db.prepare(
-    `UPDATE stages SET is_completed = (
-      EXISTS (SELECT 1 FROM matches WHERE stage_id = ?)
-      AND NOT EXISTS (SELECT 1 FROM matches WHERE stage_id = ? AND is_completed = 0)
-    ) WHERE id = ?`,
-  ).run(stageId, stageId, stageId)
+  db.update(stages)
+    .set({
+      isCompleted: sql`(
+        EXISTS (SELECT 1 FROM ${matches} WHERE ${matches.stageId} = ${stageId})
+        AND NOT EXISTS (SELECT 1 FROM ${matches} WHERE ${matches.stageId} = ${stageId} AND ${matches.isCompleted} = 0)
+      )`,
+    })
+    .where(eq(stages.id, stageId))
+    .run()
 }

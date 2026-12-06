@@ -1,6 +1,7 @@
 FROM docker.io/library/node:22-alpine AS build
 WORKDIR /src
 COPY package.json package-lock.json ./
+COPY shared/package.json shared/
 COPY backend/package.json backend/
 COPY frontend/package.json frontend/
 RUN npm ci
