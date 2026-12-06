@@ -120,10 +120,10 @@ function checkOneOpenMatch(db: Db, eventId: number): void {
       .map((stage) => stage.id),
   )
   const waiting = new Map<number, Match>()
-  for (const match of listMatches(db, { eventId }).filter(
-    (candidate) => !candidate.is_completed && generated.has(candidate.stage_id),
-  )) {
-    for (const slot of match.slots) {
+  const undecided = (match: Match, slot: MatchSlot) =>
+    !match.is_completed || (match.match_status === 'cancelled' && !match.is_bye && slot.placing === null)
+  for (const match of listMatches(db, { eventId }).filter((candidate) => generated.has(candidate.stage_id))) {
+    for (const slot of match.slots.filter((candidate) => undecided(match, candidate))) {
       const id = slot.participant_id
       const other = id === null ? undefined : waiting.get(id)
       if (id !== null && other) {
