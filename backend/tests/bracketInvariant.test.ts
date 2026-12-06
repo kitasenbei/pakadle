@@ -32,6 +32,9 @@ function broken(matches: Match[]): string | null {
     }
   }
   for (const match of matches) {
+    if (match.match_status === 'cancelled' && !match.is_completed) {
+      return `match ${match.id} is cancelled but the bracket still waits for it`
+    }
     if (match.is_bye && seated(match).length > 1) {
       return `bye ${match.id} has ${seated(match).length} participants`
     }
@@ -146,7 +149,9 @@ function rosterRules(db: Db): string | null {
 
 const ROSTER = ['signup', 'add', 'approve', 'unapprove', 'delete', 'ban', 'limits']
 
-for (let seed = 1; seed <= 60; seed++) {
+const SEEDS = Number(process.env.INVARIANT_SEEDS ?? 60)
+
+for (let seed = 1; seed <= SEEDS; seed++) {
   test(`no sequence of edits leaves a bracket or its roster unsound (seed ${seed})`, async () => {
     const next = random(seed)
     const pick = <T>(items: T[]): T => items[Math.floor(next() * items.length)] as T
@@ -164,7 +169,7 @@ for (let seed = 1; seed <= 60; seed++) {
       const people = roster(db)
       const before = everything(db)
       const bracketBefore = snapshot(db)
-      const kind = pick(['result', 'result', 'reopen', 'seat', 'seat', 'swap', 'swap', 'late', ...ROSTER])
+      const kind = pick(['result', 'result', 'cancel', 'reopen', 'seat', 'seat', 'swap', 'swap', 'late', ...ROSTER])
       let status: number
       let detail: string
 
@@ -175,6 +180,19 @@ for (let seed = 1; seed <= 60; seed++) {
         const order = [...seated(match)].sort(() => next() - 0.5)
         status = await finish(app, match, order)
         detail = `match ${match.id} -> ${order.join(' > ')}`
+      } else if (kind === 'cancel') {
+        const match = pick(matches)
+        const order = next() < 0.5 ? [...seated(match)].sort(() => next() - 0.5) : []
+        status = (
+          await call(app, 'PUT', `/matches/${match.id}`, {
+            match_status: 'cancelled',
+            slots: match.slots.map((slot) => ({
+              slot: slot.slot,
+              placing: slot.participant_id === null ? null : order.indexOf(slot.participant_id) + 1 || null,
+            })),
+          })
+        ).status
+        detail = `match ${match.id} -> ${order.length > 0 ? order.join(' > ') : 'nobody'}`
       } else if (kind === 'reopen') {
         const done = matches.filter((match) => FINISHED_STATUSES.includes(match.match_status))
         if (done.length === 0) continue
@@ -226,7 +244,14 @@ for (let seed = 1; seed <= 60; seed++) {
           assert.equal(status, 200, `redoing the swap was refused\n${context()}`)
         }
       } else if (kind === 'late') {
-        const played = () => allMatches(db).filter((match) => match.is_completed && !match.is_bye)
+        const played = () =>
+          allMatches(db)
+            .filter((match) => match.is_completed && !match.is_bye)
+            .map((match) =>
+              match.match_status === 'cancelled'
+                ? [match.id, match.slots.filter((slot) => slot.placing !== null).map((slot) => slot.participant_id)]
+                : match,
+            )
         const playedBefore = JSON.stringify(played())
         status = (await call(app, 'POST', `/events/${EVENT}/stages/late`)).status
         detail = ''
@@ -285,5 +310,19 @@ for (let seed = 1; seed <= 60; seed++) {
       }
       assert.equal(rosterRules(db), null, context())
     }
+
+    for (;;) {
+      const ready = allMatches(db).find((match) => !match.is_completed && seated(match).length >= 2)
+      if (!ready) break
+      const status = await finish(app, ready, seated(ready))
+      trail.push(`play out: match ${ready.id} -> ${status}`)
+      assert.equal(status, 200, `a match that was ready could not be played\n${context()}`)
+    }
+    const stranded = allMatches(db).filter((match) => !match.is_completed && seated(match).length > 0)
+    assert.deepEqual(
+      stranded.map((match) => match.id),
+      [],
+      `someone waits for an opponent who can never arrive\n${context()}`,
+    )
   })
 }

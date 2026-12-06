@@ -182,7 +182,7 @@ test('the meta endpoint describes formats, statuses and limits', async () => {
   )
   assert.deepEqual(
     meta.body.statuses.filter((status) => status.finished).map((status) => status.id),
-    ['completed', 'forfeit'],
+    ['completed', 'cancelled', 'forfeit'],
   )
   assert.ok(meta.body.limits.slots_per_match >= 2)
 })

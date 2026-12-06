@@ -11,7 +11,7 @@ import {
   updateSlot,
 } from '../store/matches'
 import { getParticipant, updateParticipant } from '../store/participants'
-import { listStageSummaries, refreshStageCompletion } from '../store/stages'
+import { getStage, listStageSummaries, refreshStageCompletion } from '../store/stages'
 import type { Match, ProgressionResult } from '../types'
 
 function participantAt(match: Match, placing: number): number | null {
@@ -136,6 +136,8 @@ function seat(db: Db, matchId: number, participantId: number, source: number, pl
   updateSlot(db, target.id, free.slot, { participant_id: participantId })
   if (target.is_bye && !target.is_completed) {
     completeBye(db, getMatch(db, target.id) as Match)
+  } else if (target.is_completed && !target.is_bye) {
+    updateParticipant(db, participantId, { stays_playing: false })
   }
   return true
 }
@@ -146,13 +148,15 @@ function unseat(db: Db, matchId: number, participantId: number): void {
   if (!target || !seated) {
     return
   }
-  if (target.is_completed) {
-    if (!target.is_bye) {
-      throw new AppError(409, `${label(target)} was already played with this result. Reopen that match first.`)
-    }
+  if (target.is_completed && target.is_bye) {
     retractProgression(db, target)
     updateMatchFields(db, target.id, { match_status: 'scheduled', is_completed: false })
     refreshStageCompletion(db, target.stage_id)
+  } else if (target.is_completed) {
+    if (target.match_status !== 'cancelled' || seated.placing !== null) {
+      throw new AppError(409, `${label(target)} was already played with this result. Reopen that match first.`)
+    }
+    updateParticipant(db, participantId, { stays_playing: true })
   }
   updateSlot(db, target.id, seated.slot, { participant_id: null, placing: null, score: null, forfeited: false })
 }
@@ -225,7 +229,7 @@ export function progressMatch(db: Db, match: Match): ProgressionResult {
       }
     }
 
-    if (!rematchNeeded && participantAt(match, 1) !== null) {
+    if (!rematchNeeded && (participantAt(match, 1) !== null || getStage(db, match.stage_id)?.format != null)) {
       for (const participantId of staysWithoutAdvancing(match)) {
         updateParticipant(db, participantId, { stays_playing: false })
       }

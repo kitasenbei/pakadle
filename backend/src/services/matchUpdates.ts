@@ -205,6 +205,10 @@ export function applyMatchPatch(
   if (moved && isCompleted && before.is_completed && !before.is_bye) {
     throw new AppError(409, `Reopen ${roundOf(before)} before changing who played in it.`)
   }
+  const sameResult = outcome(isCompleted, slots) === outcome(before.is_completed, before.slots)
+  if (before.is_bye && !unbye && (status !== before.match_status || !sameResult)) {
+    throw new AppError(409, `${roundOf(before)} has no opponent, so it has no result to change.`)
+  }
 
   return transaction(db, () => {
     const resultChanged = outcome(before.is_completed, before.slots) !== outcome(isCompleted, slots)

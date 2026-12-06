@@ -1,7 +1,7 @@
 export const MATCH_STATUSES = ['scheduled', 'in_progress', 'completed', 'cancelled', 'forfeit'] as const
 export type MatchStatus = (typeof MATCH_STATUSES)[number]
 
-export const FINISHED_STATUSES: readonly MatchStatus[] = ['completed', 'forfeit']
+export const FINISHED_STATUSES: readonly MatchStatus[] = ['completed', 'cancelled', 'forfeit']
 
 export const PERMISSIONS = [
   'events.create',
